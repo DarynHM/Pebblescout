@@ -1,0 +1,69 @@
+#
+# PebblAPS build configuration.
+#
+# Based on the standard Pebble wscript. The only local addition is the
+# PBLAPS_DEMO define, which compiles in the emulator sample-data cycler.
+# Release builds must be produced with the variable unset.
+#
+#   PBLAPS_DEMO=1 pebble build     # emulator build, demo data available
+#   pebble build                   # release build, demo code not compiled
+#
+import os
+import os.path
+
+top = '.'
+out = 'build'
+
+
+def options(ctx):
+    ctx.load('pebble_sdk')
+
+
+def configure(ctx):
+    ctx.load('pebble_sdk')
+
+
+def build(ctx):
+    ctx.load('pebble_sdk')
+
+    demo = os.environ.get('PBLAPS_DEMO') == '1'
+    if demo:
+        ctx.msg('PebblAPS demo mode', 'ENABLED (do not ship this build)', color='YELLOW')
+
+    build_worker = os.path.exists('worker_src')
+    binaries = []
+
+    cached_env = ctx.env
+    for platform in ctx.env.TARGET_PLATFORMS:
+        ctx.env = ctx.all_envs[platform]
+        ctx.set_group(ctx.env.PLATFORM_NAME)
+
+        if demo:
+            ctx.env.append_value('DEFINES', 'PBLAPS_DEMO')
+
+        app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
+        ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'),
+                      target=app_elf, bin_type='app')
+
+        if build_worker:
+            worker_elf = '{}/pebble-worker.elf'.format(ctx.env.BUILD_DIR)
+            binaries.append({'platform': platform, 'app_elf': app_elf,
+                             'worker_elf': worker_elf})
+            ctx.pbl_build(source=ctx.path.ant_glob('worker_src/c/**/*.c'),
+                          target=worker_elf, bin_type='worker')
+        else:
+            binaries.append({'platform': platform, 'app_elf': app_elf})
+    ctx.env = cached_env
+
+    ctx.set_group('bundle')
+
+    # No PebbleKit JS in this app: all data arrives from the Android companion
+    # over AppMessage. Passing js_entry_file for a file that does not exist
+    # fails the bundle step, so only wire it up if src/pkjs is actually present.
+    if os.path.exists('src/pkjs/index.js'):
+        ctx.pbl_bundle(binaries=binaries,
+                       js=ctx.path.ant_glob(['src/pkjs/**/*.js',
+                                             'src/pkjs/**/*.json']),
+                       js_entry_file='src/pkjs/index.js')
+    else:
+        ctx.pbl_bundle(binaries=binaries)

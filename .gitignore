@@ -53,3 +53,21 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# ---------------------------------------------------------------------------
+# PebblAPS
+# ---------------------------------------------------------------------------
+
+# Nested reference clones, not part of this project's history
+/reference-files/
+/pebble-watchface-agent-skill/
+
+# Pebble build output
+/watchapp/build/
+
+# Android build output and local machine paths
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.kotlin/

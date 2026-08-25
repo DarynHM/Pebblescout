@@ -1,0 +1,76 @@
+{
+  "name": "pebblaps",
+  "author": "PebblAPS",
+  "version": "0.1.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {
+    "@rebble/clay": "^1.0.10"
+  },
+  "pebble": {
+    "displayName": "PebblAPS",
+    "uuid": "fc44c4a5-3cb9-4269-a230-5a2aeaf9bb2f",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": {
+      "BG_MGDL": 0,
+      "TREND": 1,
+      "DELTA_MGDL": 2,
+      "BG_EPOCH": 3,
+      "UNITS_MMOL": 4,
+      "HIGH_MGDL": 5,
+      "LOW_MGDL": 6,
+      "IOB_X100": 7,
+      "COB_G": 8,
+      "BASAL_X100": 9,
+      "LOOP_EPOCH": 10,
+      "LOOP_STATE": 11,
+      "PUMP_BATTERY": 12,
+      "PHONE_BATTERY": 13,
+      "RESERVOIR_X10": 14,
+      "PUMP_TEXT": 15,
+      "REQUEST": 16,
+      "CMD_CARBS": 17,
+      "CMD_TEMP_TARGET": 18,
+      "CMD_TT_DURATION": 19,
+      "CMD_PUMP_DISCONNECT": 20,
+      "CMD_CONFIRM_TOKEN": 21,
+      "BG_HISTORY": 22,
+      "HISTORY_STEP_MIN": 23,
+      "PROFILE_TEXT": 24,
+      "TEMP_PROFILE": 25,
+      "TBR_ACTIVE": 26,
+      "PRED_IOB": 27,
+      "PRED_UAM": 28,
+      "CFG_SHOW_GRAPH": 29,
+      "CFG_UNITS": 30,
+      "CFG_COLOR_LOW": 31,
+      "CFG_COLOR_IN_RANGE": 32,
+      "CFG_COLOR_HIGH": 33
+    },
+    "companionApp": {
+      "android": {
+        "url": "https://github.com/coredevices/pebble-watchface-agent-skill",
+        "apps": [
+          {
+            "package": "com.pebblaps.companion"
+          }
+        ]
+      }
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}
