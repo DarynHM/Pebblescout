@@ -33,7 +33,13 @@ class AapsStatusReceiver : BroadcastReceiver() {
             return
         }
 
-        val snapshot = GlucoseSnapshot.fromAapsBundle(extras)
+        val appContext = context.applicationContext
+        val store = SnapshotStore(appContext)
+
+        // Merged over the last snapshot, so a bundle that omits the loop or pump
+        // section carries those values forward instead of blanking them. AAPS
+        // broadcasts on bolus and autosens events too, and those are partial.
+        val snapshot = GlucoseSnapshot.fromAapsBundle(extras, store.load())
         if (snapshot == null) {
             // Entirely normal: AAPS broadcasts on loop and bolus events too,
             // and those carry no glucose fields when there is no recent reading.
@@ -41,13 +47,18 @@ class AapsStatusReceiver : BroadcastReceiver() {
             return
         }
 
-        val appContext = context.applicationContext
-        val store = SnapshotStore(appContext)
         store.save(snapshot)
         // Records before sending so the graph always includes the reading the
         // number beside it is showing. Deduped internally, which matters because
         // AAPS broadcasts several times per CGM sample.
-        HistoryStore(appContext).record(snapshot.epochSeconds, snapshot.bgMgdl)
+        val history = HistoryStore(appContext)
+        history.record(snapshot.epochSeconds, snapshot.bgMgdl)
+        // IOB is a now-value rather than a property of the reading, so it is
+        // stamped with the broadcast's own clock. Note fromAapsBundle carries
+        // IOB forward when a bundle omits it, so the curve holds flat across a
+        // carry-forward instead of decaying - that is still the last figure AAPS
+        // actually reported, which is the honest thing to plot.
+        history.recordIob(System.currentTimeMillis() / 1000L, snapshot.iobX100)
 
         // goAsync keeps the receiver alive past onReceive so the bind-and-send
         // can complete. The budget is ~10s, which is also PebbleKit's bind

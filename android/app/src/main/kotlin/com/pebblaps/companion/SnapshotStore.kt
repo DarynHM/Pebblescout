@@ -39,7 +39,6 @@ class SnapshotStore(context: Context) {
             .putInt(KEY_LOOP_STATE, snapshot.loopState)
 
             .putInt(KEY_PUMP_BATTERY, snapshot.pumpBattery)
-            .putInt(KEY_PHONE_BATTERY, snapshot.phoneBattery)
             .putInt(KEY_RESERVOIR, snapshot.reservoirX10)
             .putString(KEY_PUMP_TEXT, snapshot.pumpText)
 
@@ -72,7 +71,6 @@ class SnapshotStore(context: Context) {
             loopState = prefs.getInt(KEY_LOOP_STATE, PebbleProtocol.LoopState.UNKNOWN),
 
             pumpBattery = prefs.getInt(KEY_PUMP_BATTERY, -1),
-            phoneBattery = prefs.getInt(KEY_PHONE_BATTERY, -1),
             reservoirX10 = prefs.getInt(KEY_RESERVOIR, -1),
             pumpText = prefs.getString(KEY_PUMP_TEXT, "").orEmpty(),
 
@@ -106,7 +104,6 @@ class SnapshotStore(context: Context) {
         const val KEY_LOOP_EPOCH = "loop_epoch"
         const val KEY_LOOP_STATE = "loop_state"
         const val KEY_PUMP_BATTERY = "pump_battery"
-        const val KEY_PHONE_BATTERY = "phone_battery"
         const val KEY_RESERVOIR = "reservoir_x10"
         const val KEY_PUMP_TEXT = "pump_text"
         const val KEY_PROFILE_TEXT = "profile_text"

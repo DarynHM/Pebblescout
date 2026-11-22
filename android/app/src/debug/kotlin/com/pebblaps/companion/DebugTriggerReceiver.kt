@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
@@ -57,7 +58,6 @@ class DebugTriggerReceiver : BroadcastReceiver() {
             loopState = intent.getIntExtra("loopState", PebbleProtocol.LoopState.ENACTED),
 
             pumpBattery = intent.getIntExtra("pumpBattery", 87),
-            phoneBattery = intent.getIntExtra("phoneBattery", 64),
             reservoirX10 = intent.getIntExtra("reservoir10", 1430),
             pumpText = intent.getStringExtra("pumpText") ?: "Omnipod 143U",
 
@@ -68,7 +68,7 @@ class DebugTriggerReceiver : BroadcastReceiver() {
         // The real graph fills in over three hours of wear. For testing, fake a
         // plausible curve so the plot can be checked immediately.
         if (intent.getBooleanExtra("fakeHistory", false)) {
-            seedFakeHistory(appContext, nowSeconds, bg)
+            seedFakeHistory(appContext, nowSeconds, bg, snapshot.iobX100)
         }
 
         val launch = intent.getBooleanExtra("launch", false)
@@ -105,7 +105,12 @@ class DebugTriggerReceiver : BroadcastReceiver() {
      * Writes a sine-ish excursion across the whole window, ending at [endBg],
      * with a deliberate gap so the no-data path gets exercised too.
      */
-    private fun seedFakeHistory(context: Context, nowSeconds: Long, endBg: Int) {
+    private fun seedFakeHistory(
+        context: Context,
+        nowSeconds: Long,
+        endBg: Int,
+        endIobX100: Int,
+    ) {
         val history = HistoryStore(context)
         val step = PebbleProtocol.HISTORY_STEP_MINUTES * 60L
         val count = PebbleProtocol.HISTORY_BUCKETS
@@ -121,10 +126,26 @@ class DebugTriggerReceiver : BroadcastReceiver() {
             val epoch = nowSeconds - (count - 1 - i) * step
             history.record(epoch, if (i == count - 1) endBg else value)
         }
+
+        // A bolus partway in, decaying towards the IOB being sent, so the band
+        // has a shape rather than a flat line. Its own gap, in different buckets
+        // from the glucose one, so the two are visibly independent.
+        for (i in 0 until count) {
+            if (i in 4..5) continue
+            val epoch = nowSeconds - (count - 1 - i) * step
+            val iob = when {
+                i == count - 1 -> endIobX100
+                i < BOLUS_BUCKET -> 40 + i * 8
+                else -> (endIobX100 + (360 - endIobX100) * exp(-(i - BOLUS_BUCKET) / 7.0)).toInt()
+            }
+            history.recordIob(epoch, iob)
+        }
     }
 
     private companion object {
         const val TAG = "PebblAPS/Debug"
+        /** Where the synthetic bolus lands in the two-hour window. */
+        const val BOLUS_BUCKET = 8
         const val ACTION = "com.pebblaps.companion.DEBUG_SEND"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }

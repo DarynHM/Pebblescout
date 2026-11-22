@@ -30,8 +30,8 @@ class WatchBridge private constructor(context: Context) {
      */
     suspend fun pushWithHistory(snapshot: GlucoseSnapshot): String {
         val now = System.currentTimeMillis() / 1000
-        val buckets = HistoryStore(appContext).toBuckets(now)
-        return push(snapshot, buckets, now)
+        val history = HistoryStore(appContext)
+        return push(snapshot, history.toBuckets(now), now, history.toIobBuckets(now))
     }
 
     /**
@@ -43,6 +43,7 @@ class WatchBridge private constructor(context: Context) {
         snapshot: GlucoseSnapshot,
         history: ByteArray? = null,
         nowSeconds: Long = System.currentTimeMillis() / 1000,
+        iobHistory: ByteArray? = null,
     ): String {
         val data = buildMap {
             put(PebbleProtocol.KEY_BG_MGDL, PebbleDictionaryItem.Int32(snapshot.bgMgdl))
@@ -63,12 +64,7 @@ class WatchBridge private constructor(context: Context) {
             put(PebbleProtocol.KEY_LOOP_STATE, PebbleDictionaryItem.UInt8(snapshot.loopState))
 
             put(PebbleProtocol.KEY_PUMP_BATTERY, PebbleDictionaryItem.Int32(snapshot.pumpBattery))
-            put(PebbleProtocol.KEY_PHONE_BATTERY, PebbleDictionaryItem.Int32(snapshot.phoneBattery))
             put(PebbleProtocol.KEY_RESERVOIR_X10, PebbleDictionaryItem.Int32(snapshot.reservoirX10))
-            if (snapshot.pumpText.isNotEmpty()) {
-                put(PebbleProtocol.KEY_PUMP_TEXT, PebbleDictionaryItem.Text(snapshot.pumpText))
-            }
-
             if (snapshot.profileText.isNotEmpty()) {
                 put(PebbleProtocol.KEY_PROFILE_TEXT, PebbleDictionaryItem.Text(snapshot.profileText))
             }
@@ -80,6 +76,13 @@ class WatchBridge private constructor(context: Context) {
                     PebbleProtocol.KEY_HISTORY_STEP_MIN,
                     PebbleDictionaryItem.UInt8(PebbleProtocol.HISTORY_STEP_MINUTES),
                 )
+                // Same grid and window, so it rides along with the step key
+                // rather than carrying one of its own. Omitted when every bucket
+                // is empty, which leaves the watch hiding the band entirely
+                // instead of drawing a flat line at nothing.
+                if (iobHistory != null && iobHistory.any { it.toInt() != 0 }) {
+                    put(PebbleProtocol.KEY_IOB_HISTORY, PebbleDictionaryItem.Bytes(iobHistory))
+                }
             }
 
             // Only send prediction arrays that actually contain something, so a

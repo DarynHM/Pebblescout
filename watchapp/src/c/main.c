@@ -23,9 +23,19 @@
 // AAPS considers a loop stale past this; mirrors the AAPS watchface convention.
 #define LOOP_WARN_MINUTES 14
 
+// Height of the insulin strip under the plot, when there is IOB to draw.
+#define INSULIN_BAND_H 22
+
+// Must match PebbleProtocol.IOB_BYTE_OFFSET. One byte per bucket as with
+// glucose, but glucose can reserve 0 for "no data" because 0 mg/dL is
+// impossible, whereas 0 U of IOB is an ordinary reading and IOB goes negative
+// after a zero temp. Hence the shift: tenths of a unit = value - offset.
+#define IOB_BYTE_OFFSET 51
+
 static Window *s_window;
 static Layer *s_root_layer;
 static AppTimer *s_age_timer;
+static AppTimer *s_refresh_timer;
 
 typedef struct {
   bool has_data;
@@ -46,9 +56,7 @@ typedef struct {
   int loop_state;   // 0 unknown, 1 suggested, 2 enacted
 
   int pump_battery;   // -1 unknown
-  int phone_battery;  // -1 unknown
   int reservoir_x10;  // -1 unknown
-  char pump_text[24];
 
   char profile_text[24];
   bool temp_profile;
@@ -56,6 +64,10 @@ typedef struct {
   uint8_t history[HISTORY_MAX];
   int history_len;
   int history_step_min;
+
+  // IOB over the same window and grid as history, for the insulin band.
+  uint8_t iob_history[HISTORY_MAX];
+  int iob_history_len;
 
   // AAPS predBGs, same encoding as history but running forward from now.
   uint8_t pred_iob[FUTURE_MAX];
@@ -84,6 +96,9 @@ typedef struct {
   GColor colour_low;
   GColor colour_in_range;
   GColor colour_high;
+  // Appended, not inserted: prv_load_settings relies on a shorter stored blob
+  // leaving any newer field at its default.
+  bool show_insulin;
 } Settings;
 
 static Settings s_settings;
@@ -97,6 +112,7 @@ static void prv_default_settings(void) {
   s_settings.colour_low = GColorRed;
   s_settings.colour_in_range = GColorGreen;
   s_settings.colour_high = GColorYellow;
+  s_settings.show_insulin = true;
 }
 
 static void prv_load_settings(void) {
@@ -108,6 +124,114 @@ static void prv_load_settings(void) {
 
 static void prv_save_settings(void) {
   persist_write_data(SETTINGS_KEY, &s_settings, sizeof(s_settings));
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot persistence
+//
+// The last reading is kept in watch flash so re-opening the app shows it at
+// once instead of the waiting screen, which otherwise stands until a round trip
+// to the phone completes - seconds at best, minutes if the first request is
+// lost.
+//
+// Unlike Settings, a short or older blob is rejected outright rather than read
+// partially. Settings gets away with a partial read because its fields are
+// scalars only ever appended to; Snapshot holds arrays and their lengths, and a
+// misread length draws garbage.
+// ---------------------------------------------------------------------------
+
+// A demo build must never leave sample data in flash for a later real build to
+// restore, and its cycler wants to start from the documented empty state.
+#ifdef PBLAPS_DEMO
+#define SNAPSHOT_PERSIST_ENABLED false
+#else
+#define SNAPSHOT_PERSIST_ENABLED true
+#endif
+
+#define SNAPSHOT_KEY 2
+// Bump on any change to Snapshot's layout: this is what invalidates a blob
+// written by an older build. 2 added iob_history.
+#define SNAPSHOT_FORMAT 2
+
+typedef struct {
+  uint16_t format;
+  int32_t saved_at;  // time(NULL) at write; anchors the history buckets
+  Snapshot snap;
+} StoredSnapshot;
+
+// One persist value is capped at PERSIST_DATA_MAX_LENGTH. Snapshot has grown
+// before and will again, so fail the build rather than the write.
+typedef char snapshot_fits_in_persist[
+    (sizeof(StoredSnapshot) <= PERSIST_DATA_MAX_LENGTH) ? 1 : -1];
+
+// Kept off the stack: this is a couple of hundred bytes and the app stack is
+// not somewhere to spend that.
+static StoredSnapshot s_stored;
+
+// bg_epoch of the blob currently on flash. AAPS broadcasts three times per CGM
+// sample, so gating on this turns three writes into one.
+static int32_t s_saved_epoch;
+
+// Whether what is on screen came off flash rather than from the phone. Only
+// affects the age marker, and clears the moment a live message lands.
+static bool s_from_cache;
+
+static void prv_save_snapshot(void) {
+  if (!SNAPSHOT_PERSIST_ENABLED) return;
+  if (!s_snap.has_data) return;
+  s_stored.format = SNAPSHOT_FORMAT;
+  s_stored.saved_at = (int32_t)time(NULL);
+  s_stored.snap = s_snap;
+  persist_write_data(SNAPSHOT_KEY, &s_stored, sizeof(s_stored));
+  s_saved_epoch = s_snap.bg_epoch;
+}
+
+// Re-anchors a restored bucket array to now.
+//
+// The buckets carry no timestamps - draw_graph places them by index alone and
+// puts the "now" divider at history_len - so an array restored unchanged would
+// plot its newest reading as though it had just arrived, beside a value the
+// STALE rules have correctly greyed out. Buckets run oldest first, so time
+// passing moves every sample towards index 0 and empties the newest slots at
+// the end. Those become 0, which draw_graph already renders as a gap, leaving
+// an honest hole between the last real reading and now.
+static void prv_age_buckets(uint8_t *buckets, int len, int elapsed) {
+  if (elapsed <= 0 || len <= 0) return;
+  if (elapsed >= len) {
+    memset(buckets, 0, len);
+    return;
+  }
+  memmove(buckets, buckets + elapsed, len - elapsed);
+  memset(buckets + len - elapsed, 0, elapsed);
+}
+
+static void prv_load_snapshot(void) {
+  if (!SNAPSHOT_PERSIST_ENABLED) return;
+  int read = persist_read_data(SNAPSHOT_KEY, &s_stored, sizeof(s_stored));
+  if (read != (int)sizeof(s_stored)) return;
+  if (s_stored.format != SNAPSHOT_FORMAT) return;
+  if (!s_stored.snap.has_data) return;
+
+  s_snap = s_stored.snap;
+  s_saved_epoch = s_snap.bg_epoch;
+  s_from_cache = true;
+
+  const int step_min = s_snap.history_step_min > 0 ? s_snap.history_step_min : 5;
+  int elapsed = (int)(time(NULL) - (time_t)s_stored.saved_at) / (step_min * 60);
+  // A clock that moved backwards must not scroll the graph the wrong way.
+  if (elapsed < 0) elapsed = 0;
+  prv_age_buckets(s_snap.history, s_snap.history_len, elapsed);
+  prv_age_buckets(s_snap.iob_history, s_snap.iob_history_len, elapsed);
+
+  // A restored forecast is stale by definition, and the rule the inbox applies
+  // on every message - a forecast must never linger looking current - applies
+  // here too. Dropping beats shifting a curve the next message replaces
+  // wholesale anyway.
+  s_snap.pred_iob_len = 0;
+  s_snap.pred_uam_len = 0;
+
+  APP_LOG(APP_LOG_LEVEL_INFO, "restored bg=%d age=%ds buckets_dropped=%d",
+          s_snap.bg_mgdl, (int)(time(NULL) - (time_t)s_snap.bg_epoch), elapsed);
 }
 
 // Whether to render in mmol/L, honouring an explicit override over AAPS.
@@ -183,7 +307,7 @@ static void format_minutes(char *buf, size_t len, int seconds) {
   } else if (seconds < 60) {
     snprintf(buf, len, "now");
   } else if (seconds < 3600) {
-    snprintf(buf, len, "%d'", seconds / 60);
+    snprintf(buf, len, "%dm", seconds / 60);
   } else {
     snprintf(buf, len, "%dh", seconds / 3600);
   }
@@ -202,6 +326,14 @@ static void draw_text(GContext *ctx, const char *text, GFont font, GRect box,
                       GColor colour, GTextAlignment align) {
   graphics_context_set_text_color(ctx, colour);
   graphics_draw_text(ctx, text, font, box, GTextOverflowModeTrailingEllipsis, align, NULL);
+}
+
+// Rendered width of a string, for laying a row out from what the text
+// actually measures rather than from fixed offsets.
+static int measure_w(const char *text, GFont font, int max_w) {
+  return graphics_text_layout_get_content_size(
+      text, font, GRect(0, 0, max_w, 40),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
 }
 
 static GColor colour_for_bg(int bg_mgdl) {
@@ -287,8 +419,22 @@ static void draw_graph(GContext *ctx, GRect box) {
   int span = max_mgdl - min_mgdl;
   if (span < 20) span = 20;  // never divide by zero on flat data
 
+  // IOB gets its own strip with its own scale. Sharing the glucose axis would
+  // be meaningless - the two measure different things - which is why AAPS keeps
+  // IOB in a sub-graph rather than on the BG chart. The plot keeps its full
+  // height whenever there is no insulin data to show.
+  bool iob_has_data = false;
+  for (int i = 0; i < s_snap.iob_history_len; i++) {
+    if (s_snap.iob_history[i] != 0) {
+      iob_has_data = true;
+      break;
+    }
+  }
+  const bool show_insulin = s_settings.show_insulin && iob_has_data;
+  const int band_h = show_insulin ? INSULIN_BAND_H : 0;
+
   const int plot_top = box.origin.y + 3;
-  const int plot_height = box.size.h - 6;
+  const int plot_height = box.size.h - 6 - band_h;
 
   // y for a given mg/dL within the plot area.
   #define GRAPH_Y(v) (plot_top + plot_height - (((v) - min_mgdl) * plot_height) / span)
@@ -355,6 +501,54 @@ static void draw_graph(GContext *ctx, GRect box) {
     }
   }
 
+  if (show_insulin) {
+    const int band_top = plot_top + plot_height + 4;
+    const int band_bottom = box.origin.y + box.size.h - 2;
+    const int band_px = band_bottom - band_top;
+
+    graphics_context_set_stroke_color(ctx, GColorDarkGray);
+    graphics_draw_line(ctx, GPoint(box.origin.x + 3, band_top - 2),
+                       GPoint(box.origin.x + box.size.w - 4, band_top - 2));
+
+    // Never scale to less than 1.00U, so a trace of IOB does not fill the strip
+    // and read as a lot of it. The floor drops below zero only when IOB actually
+    // went negative, which happens after a zero temp.
+    int max_x10 = 10;
+    int min_x10 = 0;
+    for (int i = 0; i < s_snap.iob_history_len; i++) {
+      if (s_snap.iob_history[i] == 0) continue;
+      int v = (int)s_snap.iob_history[i] - IOB_BYTE_OFFSET;
+      if (v > max_x10) max_x10 = v;
+      if (v < min_x10) min_x10 = v;
+    }
+    int iob_span = max_x10 - min_x10;
+    if (iob_span < 1) iob_span = 1;
+
+    #define BAND_Y(v) (band_bottom - (((v) - min_x10) * band_px) / iob_span)
+    const int zero_y = BAND_Y(0);
+
+    if (min_x10 < 0) {
+      graphics_draw_line(ctx, GPoint(box.origin.x + 3, zero_y),
+                         GPoint(box.origin.x + box.size.w - 4, zero_y));
+    }
+
+    // Columns rather than a line, for the same reason the readings above are
+    // dots: a bucket with no data gets nothing, where a polyline would invent
+    // insulin across the gap.
+    graphics_context_set_fill_color(ctx, GColorTiffanyBlue);
+    for (int i = 0; i < s_snap.iob_history_len; i++) {
+      if (s_snap.iob_history[i] == 0) continue;
+      int y = BAND_Y((int)s_snap.iob_history[i] - IOB_BYTE_OFFSET);
+      int top = y < zero_y ? y : zero_y;
+      int h = y < zero_y ? zero_y - y : y - zero_y;
+      // Zero IOB still marks the line rather than disappearing, so "none left"
+      // is distinguishable from "no reading".
+      if (h < 1) h = 1;
+      graphics_fill_rect(ctx, GRect(GRAPH_X(i) - 1, top, 3, h), 0, GCornerNone);
+    }
+    #undef BAND_Y
+  }
+
   #undef GRAPH_X
   #undef GRAPH_Y
 }
@@ -400,7 +594,7 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
   GFont detail_font_bold = big ? fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD) : f18b;
   const int detail_h = big ? 28 : 22;
 
-  // --- Row 1: glucose, trend arrow, age ------------------------------------
+  // --- Row 1: glucose, trend arrow, delta, age -----------------------------
   // A stale reading is greyed out wholesale. Showing an old number in its
   // normal in-range green would read as current, which is worse than nothing.
   GColor value_colour = stale ? GColorLightGray : colour_for_bg(s_snap.bg_mgdl);
@@ -411,27 +605,88 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
   GFont value_font = big
       ? fonts_get_system_font(FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM)
       : fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
+  const int value_y = big ? 4 : 0;
   const int value_h = big ? 68 : 50;
   GSize value_size = graphics_text_layout_get_content_size(
       value_buf, value_font, GRect(0, 0, w, value_h + 4),
       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
 
-  draw_text(ctx, value_buf, value_font, GRect(4, big ? 4 : 0, value_size.w + 6, value_h),
+  draw_text(ctx, value_buf, value_font, GRect(4, value_y, value_size.w + 6, value_h),
             value_colour, GTextAlignmentLeft);
 
-  draw_trend_arrow(ctx, GPoint(4 + value_size.w + (big ? 28 : 20), big ? 40 : 24),
-                   s_snap.trend, value_colour);
+  const int arrow_centre_x = 4 + value_size.w + (big ? 28 : 20);
+  draw_trend_arrow(ctx, GPoint(arrow_centre_x, big ? 40 : 24), s_snap.trend, value_colour);
 
   static char age_buf[12];
   format_minutes(age_buf, sizeof(age_buf), age_seconds);
-  draw_text(ctx, stale ? "STALE" : age_buf, big ? detail_font_bold : f18b,
-            GRect(w - 66, big ? 14 : 6, 62, detail_h),
-            stale ? GColorRed : GColorLightGray, GTextAlignmentRight);
+  const char *age_text = stale ? "STALE" : age_buf;
+  GColor age_colour = stale ? GColorRed : GColorLightGray;
+
+  // Restored from flash and the phone has not answered yet. Marked with a
+  // trailing dot, the same convention row 3 uses for a suggested-only loop, so
+  // "old because the link is down" reads differently from "old because it is
+  // old". Cleared by the first live message.
+  static char age_cached_buf[16];
+  if (s_from_cache) {
+    snprintf(age_cached_buf, sizeof(age_cached_buf), "%s .", age_text);
+    age_text = age_cached_buf;
+  }
 
   static char delta_buf[12];
   format_delta(delta_buf, sizeof(delta_buf), s_snap.delta_mgdl, mmol);
-  draw_text(ctx, delta_buf, detail_font, GRect(w - 66, big ? 42 : 26, 62, detail_h),
-            stale ? GColorDarkGray : GColorWhite, GTextAlignmentRight);
+  // Deliberately not the BG colour: the delta must never read as a second
+  // glucose value.
+  GColor delta_colour = stale ? GColorDarkGray : GColorWhite;
+
+  // The delta belongs beside the reading, but the row is only 200px wide and
+  // "12.3" in mmol/L is far wider than "112", so the layout is derived from
+  // measured widths. Largest delta font that fits wins; the age is measured
+  // first and never squeezed, because it carries the staleness signal.
+  GFont delta_fonts[3] = {
+    fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
+    fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+    fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  };
+  const int delta_font_h[3] = { 30, 26, 20 };
+
+  GFont age_fonts[2] = { big ? detail_font_bold : f18b, f14 };
+  const int arrow_right = arrow_centre_x + 14;
+
+  int delta_pick = -1;
+  int age_pick = 0;
+  int age_w = 0;
+  for (int a = 0; a < 2 && delta_pick < 0; a++) {
+    int candidate_age_w = measure_w(age_text, age_fonts[a], w);
+    for (int d = 0; d < 3; d++) {
+      int delta_w = measure_w(delta_buf, delta_fonts[d], w);
+      if (arrow_right + 4 + delta_w + 6 + candidate_age_w + 4 <= w) {
+        delta_pick = d;
+        age_pick = a;
+        age_w = candidate_age_w;
+        break;
+      }
+    }
+  }
+
+  if (delta_pick >= 0) {
+    draw_text(ctx, age_text, age_fonts[age_pick],
+              GRect(w - age_w - 6, big ? 14 : 6, age_w + 2, detail_h),
+              age_colour, GTextAlignmentRight);
+    // Centred against the value so the two read as one line.
+    const int delta_x = arrow_right + 4;
+    draw_text(ctx, delta_buf, delta_fonts[delta_pick],
+              GRect(delta_x, value_y + (value_h - delta_font_h[delta_pick]) / 2,
+                    w - age_w - 10 - delta_x, delta_font_h[delta_pick] + 4),
+              delta_colour, GTextAlignmentLeft);
+  } else {
+    // Nothing fits inline - a wide mmol/L reading in the large layout, say.
+    // Fall back to the stacked right-hand column, which always fits, rather
+    // than clipping either value.
+    draw_text(ctx, age_text, age_fonts[0], GRect(w - 66, big ? 14 : 6, 62, detail_h),
+              age_colour, GTextAlignmentRight);
+    draw_text(ctx, delta_buf, detail_font_bold, GRect(w - 66, big ? 42 : 26, 62, detail_h),
+              delta_colour, GTextAlignmentRight);
+  }
 
   // --- Row 2: IOB / COB / basal --------------------------------------------
   const int row2_y = big ? 84 : 50;
@@ -459,17 +714,25 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
 
   // --- Row 3: loop age, profile --------------------------------------------
   const int row3_y = big ? 148 : 72;
-  static char loop_buf[20];
+  static char loop_buf[24];
   GColor loop_colour = GColorDarkGray;
   if (s_snap.loop_epoch > 0) {
     int loop_age = (int)(time(NULL) - (time_t)s_snap.loop_epoch);
     static char loop_age_buf[12];
     format_minutes(loop_age_buf, sizeof(loop_age_buf), loop_age);
-    snprintf(loop_buf, sizeof(loop_buf), "%s %s",
-             s_snap.loop_state == 2 ? "Loop" : "Sugg", loop_age_buf);
-    loop_colour = (loop_age > LOOP_WARN_MINUTES * 60) ? GColorRed : GColorGreen;
+    // Always "Loop", so the row states what it is the age of. A run that only
+    // produced a suggestion and changed nothing on the pump is marked with a
+    // trailing dot and a dimmer green, rather than a separate word ("Sugg")
+    // that means nothing without the AAPS source in front of you.
+    bool enacted = s_snap.loop_state == 2;
+    snprintf(loop_buf, sizeof(loop_buf), "Loop %s%s", loop_age_buf, enacted ? "" : " .");
+    if (loop_age > LOOP_WARN_MINUTES * 60) {
+      loop_colour = GColorRed;
+    } else {
+      loop_colour = enacted ? GColorGreen : GColorIslamicGreen;
+    }
   } else {
-    snprintf(loop_buf, sizeof(loop_buf), "Loop --");
+    snprintf(loop_buf, sizeof(loop_buf), "No loop data");
   }
   draw_text(ctx, loop_buf, detail_font, GRect(4, row3_y, big ? 120 : 96, detail_h),
             loop_colour, GTextAlignmentLeft);
@@ -484,36 +747,31 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
   // --- Graph ----------------------------------------------------------------
   if (s_settings.show_graph) {
     const int graph_top = 96;
-    const int graph_height = bounds.size.h - graph_top - 42;
+    const int graph_height = bounds.size.h - graph_top - 24;
     draw_graph(ctx, GRect(0, graph_top, w, graph_height));
   }
 
   // --- Footer: pump ---------------------------------------------------------
-  const int footer_y = bounds.size.h - 40;
+  // Each field is drawn separately and labelled. The previous single
+  // concatenated line read "14.3U  pump 87%  ph 60%", which said nothing about
+  // which number was which, or that the percentages were batteries at all.
+  const int footer_y = bounds.size.h - 22;
   graphics_context_set_stroke_color(ctx, GColorDarkGray);
   graphics_draw_line(ctx, GPoint(0, footer_y), GPoint(w, footer_y));
 
-  static char pump_buf[40];
-  int written = 0;
-  pump_buf[0] = '\0';
   if (s_snap.reservoir_x10 >= 0) {
-    written += snprintf(pump_buf + written, sizeof(pump_buf) - written,
-                        "%d.%dU", s_snap.reservoir_x10 / 10, s_snap.reservoir_x10 % 10);
+    static char res_buf[24];
+    snprintf(res_buf, sizeof(res_buf), "Reservoir %d.%dU",
+             s_snap.reservoir_x10 / 10, s_snap.reservoir_x10 % 10);
+    draw_text(ctx, res_buf, f14, GRect(4, footer_y + 2, 108, 18),
+              GColorLightGray, GTextAlignmentLeft);
   }
-  if (s_snap.pump_battery >= 0) {
-    written += snprintf(pump_buf + written, sizeof(pump_buf) - written,
-                        "%spump %d%%", written > 0 ? "  " : "", s_snap.pump_battery);
-  }
-  if (s_snap.phone_battery >= 0) {
-    snprintf(pump_buf + written, sizeof(pump_buf) - written,
-             "%sph %d%%", written > 0 ? "  " : "", s_snap.phone_battery);
-  }
-  draw_text(ctx, pump_buf, f14, GRect(4, footer_y + 2, w - 8, 18),
-            GColorLightGray, GTextAlignmentLeft);
 
-  if (s_snap.pump_text[0] != '\0') {
-    draw_text(ctx, s_snap.pump_text, f14, GRect(4, footer_y + 20, w - 8, 18),
-              GColorDarkGray, GTextAlignmentLeft);
+  if (s_snap.pump_battery >= 0) {
+    static char bat_buf[24];
+    snprintf(bat_buf, sizeof(bat_buf), "Pump bat %d%%", s_snap.pump_battery);
+    draw_text(ctx, bat_buf, f14, GRect(w - 96, footer_y + 2, 92, 18),
+              GColorLightGray, GTextAlignmentRight);
   }
 }
 
@@ -543,6 +801,57 @@ static void request_update(void) {
   if (result != APP_MSG_OK) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "outbox_send failed: %d", (int)result);
   }
+}
+
+// One request at open is not enough. The first send goes out from init(),
+// before the event loop runs and usually before the phone has finished binding
+// the companion, and every way it can fail is silent - so the ask is repeated
+// on a backoff until an answer actually arrives.
+static const uint16_t REFRESH_BACKOFF_MS[] = { 1500, 4000, 10000, 25000 };
+#define REFRESH_ATTEMPTS \
+    ((int)(sizeof(REFRESH_BACKOFF_MS) / sizeof(REFRESH_BACKOFF_MS[0])))
+
+static int s_refresh_attempt;
+
+static void refresh_timer_callback(void *data);
+
+static void prv_cancel_refresh(void) {
+  if (s_refresh_timer) {
+    app_timer_cancel(s_refresh_timer);
+    s_refresh_timer = NULL;
+  }
+}
+
+// Arms the next attempt, or stops once the backoff is exhausted. Giving up is
+// deliberate: past ~40s the phone is not coming, and retrying forever would
+// keep waking the radio for a screen the user has probably already left.
+static void prv_arm_refresh(void) {
+  if (s_refresh_attempt >= REFRESH_ATTEMPTS) return;
+  prv_cancel_refresh();
+  s_refresh_timer = app_timer_register(REFRESH_BACKOFF_MS[s_refresh_attempt],
+                                       refresh_timer_callback, NULL);
+  s_refresh_attempt++;
+}
+
+// Starts a fresh round: ask now, then keep asking until an answer lands.
+static void prv_start_refresh(void) {
+  s_refresh_attempt = 0;
+  request_update();
+  prv_arm_refresh();
+}
+
+static void refresh_timer_callback(void *data) {
+  s_refresh_timer = NULL;
+  request_update();
+  prv_arm_refresh();
+}
+
+static void connection_handler(bool connected) {
+  if (!connected) return;
+  // Back in range: ask again rather than sitting on whatever was cached until
+  // AAPS next broadcasts.
+  APP_LOG(APP_LOG_LEVEL_INFO, "phone connected, re-requesting");
+  prv_start_refresh();
 }
 
 // A Tuple's storage is only as wide as the value that was written, so reading
@@ -582,6 +891,10 @@ static bool handle_settings_message(DictionaryIterator *iter) {
 
   if ((t = dict_find(iter, MESSAGE_KEY_CFG_SHOW_GRAPH))) {
     s_settings.show_graph = tuple_to_int32(t) != 0;
+    changed = true;
+  }
+  if ((t = dict_find(iter, MESSAGE_KEY_CFG_SHOW_INSULIN))) {
+    s_settings.show_insulin = tuple_to_int32(t) != 0;
     changed = true;
   }
   if ((t = dict_find(iter, MESSAGE_KEY_CFG_UNITS))) {
@@ -628,6 +941,9 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
 
   s_snap.bg_mgdl = (int)tuple_to_int32(bg);
   s_snap.has_data = true;
+  // Live data supersedes anything restored from flash, and the ask is answered.
+  s_from_cache = false;
+  prv_cancel_refresh();
 
   Tuple *t;
   if ((t = dict_find(iter, MESSAGE_KEY_TREND))) s_snap.trend = (int)tuple_to_int32(t);
@@ -646,11 +962,7 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   if ((t = dict_find(iter, MESSAGE_KEY_LOOP_STATE))) s_snap.loop_state = (int)tuple_to_int32(t);
 
   if ((t = dict_find(iter, MESSAGE_KEY_PUMP_BATTERY))) s_snap.pump_battery = (int)tuple_to_int32(t);
-  if ((t = dict_find(iter, MESSAGE_KEY_PHONE_BATTERY))) s_snap.phone_battery = (int)tuple_to_int32(t);
   if ((t = dict_find(iter, MESSAGE_KEY_RESERVOIR_X10))) s_snap.reservoir_x10 = (int)tuple_to_int32(t);
-  if ((t = dict_find(iter, MESSAGE_KEY_PUMP_TEXT))) {
-    copy_text_tuple(t, s_snap.pump_text, sizeof(s_snap.pump_text));
-  }
 
   if ((t = dict_find(iter, MESSAGE_KEY_PROFILE_TEXT))) {
     copy_text_tuple(t, s_snap.profile_text, sizeof(s_snap.profile_text));
@@ -665,6 +977,15 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   }
   if ((t = dict_find(iter, MESSAGE_KEY_HISTORY_STEP_MIN))) {
     s_snap.history_step_min = (int)tuple_to_int32(t);
+  }
+  // Overwritten only when present, like BG history rather than like the
+  // predictions below: the phone sends it alongside BG history or not at all,
+  // and the step key above covers both.
+  if ((t = dict_find(iter, MESSAGE_KEY_IOB_HISTORY)) && t->type == TUPLE_BYTE_ARRAY) {
+    int len = t->length;
+    if (len > HISTORY_MAX) len = HISTORY_MAX;
+    memcpy(s_snap.iob_history, t->value->data, len);
+    s_snap.iob_history_len = len;
   }
 
   // Predictions are cleared each message: a loop run that produced no forecast
@@ -687,6 +1008,12 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   APP_LOG(APP_LOG_LEVEL_INFO, "bg=%d trend=%d iob=%d cob=%d hist=%d",
           s_snap.bg_mgdl, s_snap.trend, s_snap.iob_x100, s_snap.cob_g, s_snap.history_len);
 
+  // Only when the reading itself moved on: the other two broadcasts per sample
+  // carry the same bg_epoch, and deinit() catches whatever changed in between.
+  if (s_snap.bg_epoch != s_saved_epoch) {
+    prv_save_snapshot();
+  }
+
   layer_mark_dirty(s_root_layer);
 }
 
@@ -697,6 +1024,9 @@ static void inbox_dropped_callback(AppMessageResult reason, void *context) {
 static void outbox_failed_callback(DictionaryIterator *iter, AppMessageResult reason,
                                    void *context) {
   APP_LOG(APP_LOG_LEVEL_ERROR, "outbox failed: %d", (int)reason);
+  // Nearly always "the phone link was not up yet", so try again instead of
+  // leaving the app waiting on the next AAPS broadcast.
+  prv_arm_refresh();
 }
 
 static void outbox_sent_callback(DictionaryIterator *iter, void *context) {
@@ -726,6 +1056,20 @@ static void demo_fill_history(int end_bg) {
     s_snap.history[i] = (uint8_t)(value / 2);
   }
   s_snap.history[s_snap.history_len - 1] = (uint8_t)(end_bg / 2);
+
+  // A bolus partway in decaying towards the current IOB, with its own gap in
+  // different buckets from the glucose one so the two read as independent.
+  s_snap.iob_history_len = s_snap.history_len;
+  const int end_x10 = s_snap.iob_x100 / 10;
+  for (int i = 0; i < s_snap.iob_history_len; i++) {
+    if (i == 3 || i == 4) {
+      s_snap.iob_history[i] = 0;
+      continue;
+    }
+    int x10 = i < 8 ? 4 + i * 3 : end_x10 + (36 - end_x10) * (24 - i) / 16;
+    s_snap.iob_history[i] = (uint8_t)(x10 + IOB_BYTE_OFFSET);
+  }
+  s_snap.iob_history[s_snap.iob_history_len - 1] = (uint8_t)(end_x10 + IOB_BYTE_OFFSET);
 }
 
 // IOB drifts down from the current value; UAM rises, so the two curves are
@@ -758,9 +1102,7 @@ static void demo_apply(int index) {
   s_snap.loop_epoch = (int32_t)time(NULL) - 180;
   s_snap.loop_state = 2;
   s_snap.pump_battery = 87;
-  s_snap.phone_battery = 64;
   s_snap.reservoir_x10 = 1430;
-  strncpy(s_snap.pump_text, "Omnipod 143U", sizeof(s_snap.pump_text) - 1);
   strncpy(s_snap.profile_text, "Default (90%)", sizeof(s_snap.profile_text) - 1);
   s_snap.temp_profile = true;
 
@@ -793,6 +1135,7 @@ static void demo_apply(int index) {
   if (index % 6 == 5) {
     // Fresh install: nothing accumulated, and no loop run to forecast from.
     s_snap.history_len = 0;
+    s_snap.iob_history_len = 0;
     s_snap.pred_iob_len = 0;
     s_snap.pred_uam_len = 0;
   } else {
@@ -830,7 +1173,9 @@ static void demo_toggle_graph(ClickRecognizerRef recognizer, void *context) {
 // ---------------------------------------------------------------------------
 
 static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
-  request_update();
+  // A restart, not a single shot - a manual refresh is exactly when the link is
+  // most likely to need more than one attempt.
+  prv_start_refresh();
 }
 
 static void click_config_provider(void *context) {
@@ -859,9 +1204,12 @@ static void init(void) {
   s_snap.low_mgdl = 72;
   s_snap.cob_g = -1;
   s_snap.pump_battery = -1;
-  s_snap.phone_battery = -1;
   s_snap.reservoir_x10 = -1;
   s_snap.history_step_min = 5;
+
+  // Anything cached from the last run goes up before the first frame, so the
+  // waiting screen only ever appears when there genuinely is nothing to show.
+  prv_load_snapshot();
 
   s_window = window_create();
   window_set_background_color(s_window, GColorBlack);
@@ -882,8 +1230,13 @@ static void init(void) {
   app_message_open(512, 64);
 
   // Ask immediately rather than waiting up to five minutes for AAPS to
-  // broadcast on its own schedule.
-  request_update();
+  // broadcast on its own schedule - and keep asking, because this first send
+  // usually predates the phone finishing its bind.
+  prv_start_refresh();
+
+  connection_service_subscribe((ConnectionHandlers) {
+    .pebble_app_connection_handler = connection_handler,
+  });
 
   s_age_timer = app_timer_register(AGE_REFRESH_MS, age_timer_callback, NULL);
 
@@ -893,6 +1246,12 @@ static void init(void) {
 }
 
 static void deinit(void) {
+  // Catches whatever moved since the last write - IOB, the loop age, the pump
+  // fields - none of which change bg_epoch and so none of which trigger the
+  // write in the inbox handler.
+  prv_save_snapshot();
+  connection_service_unsubscribe();
+  prv_cancel_refresh();
   if (s_age_timer) {
     app_timer_cancel(s_age_timer);
   }

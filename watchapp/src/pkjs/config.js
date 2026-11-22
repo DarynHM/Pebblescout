@@ -32,6 +32,15 @@ module.exports = [
           'larger glucose value instead.',
         defaultValue: true,
       },
+      {
+        messageKey: 'CFG_SHOW_INSULIN',
+        type: 'toggle',
+        label: 'Show insulin',
+        description:
+          'Adds a strip under the graph showing insulin on board over the same ' +
+          'two hours. Individual boluses are not available to this app yet.',
+        defaultValue: true,
+      },
     ],
   },
 

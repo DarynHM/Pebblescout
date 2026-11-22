@@ -57,7 +57,10 @@
       "CFG_UNITS": 30,
       "CFG_COLOR_LOW": 31,
       "CFG_COLOR_IN_RANGE": 32,
-      "CFG_COLOR_HIGH": 33
+      "CFG_COLOR_HIGH": 33,
+      "IOB_HISTORY": 34,
+      "CFG_SHOW_INSULIN": 35,
+      "BOLUS_HISTORY": 36
     },
     "companionApp": {
       "android": {

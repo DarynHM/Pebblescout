@@ -27,8 +27,8 @@ data class GlucoseSnapshot(
     val loopState: Int = PebbleProtocol.LoopState.UNKNOWN,
 
     val pumpBattery: Int = -1,
-    val phoneBattery: Int = -1,
     val reservoirX10: Int = -1,
+    /** Parsed and stored, but no longer sent: the watch stopped rendering it. */
     val pumpText: String = "",
 
     val profileText: String = "",
@@ -46,6 +46,13 @@ data class GlucoseSnapshot(
         private const val MAX_TEXT = 20
 
         /**
+         * How long a carried-forward forecast stays usable. Matches the watch
+         * side STALE_AFTER_SECONDS: past that, a prediction is no longer
+         * something to draw ahead of a current reading.
+         */
+        private const val PREDICTION_MAX_AGE_SECONDS = 15 * 60
+
+        /**
          * Parses the bundle AAPS broadcasts on `info.nightscout.androidaps.status`.
          *
          * Every extra is optional on purpose. TizenPlugin builds the bundle from
@@ -53,8 +60,18 @@ data class GlucoseSnapshot(
          * is unavailable, so any subset can be missing. Returns null only when
          * there is no usable glucose value, since that is the one field this
          * display cannot do without.
+         *
+         * [previous] is the last snapshot we built, if any. Sections absent from
+         * this bundle are carried forward from it rather than reset to zero:
+         * AAPS also broadcasts on bolus and autosens events, and those bundles
+         * routinely omit the loop and pump sections. Without this a healthy loop
+         * blinks to "No loop data" and IOB drops to 0.00U several times an hour,
+         * stating something false rather than merely something slightly old.
+         *
+         * Glucose itself is never carried forward: a stale reading must not be
+         * dressed up as a current one.
          */
-        fun fromAapsBundle(bundle: Bundle): GlucoseSnapshot? {
+        fun fromAapsBundle(bundle: Bundle, previous: GlucoseSnapshot? = null): GlucoseSnapshot? {
             // getDouble returns 0.0 for a missing key, which is indistinguishable
             // from a real zero, so presence has to be checked explicitly.
             if (!bundle.containsKey("glucoseMgdl")) return null
@@ -80,6 +97,10 @@ data class GlucoseSnapshot(
                 null
             }
             val tbrActive = tbrAbsolute != null || tbrPercent != null
+            // baseBasal is what tells us the basal section was included at all.
+            // "no temp basal running" and "no basal data in this broadcast" look
+            // identical otherwise, and only the second should carry forward.
+            val hasBasalSection = bundle.containsKey("baseBasal") || tbrActive
             val runningBasal = when {
                 tbrAbsolute != null -> tbrAbsolute
                 tbrPercent != null -> baseBasal * tbrPercent / 100.0
@@ -90,6 +111,7 @@ data class GlucoseSnapshot(
             // something on the pump; a suggestion alone carries only "suggested".
             val enactedMs = optLong(bundle, "enactedTimeStamp")
             val suggestedMs = optLong(bundle, "suggestedTimeStamp")
+            val hasLoopSection = enactedMs != null || suggestedMs != null
             val loopState = when {
                 enactedMs != null && enactedMs > 0 -> PebbleProtocol.LoopState.ENACTED
                 suggestedMs != null && suggestedMs > 0 -> PebbleProtocol.LoopState.SUGGESTED
@@ -97,14 +119,15 @@ data class GlucoseSnapshot(
             }
             val loopMs = (enactedMs?.takeIf { it > 0 }) ?: (suggestedMs?.takeIf { it > 0 }) ?: 0L
 
-            val profileName = bundle.getString("profile").orEmpty()
+            val profileName = bundle.getString("profile")?.takeIf { it.isNotEmpty() }
 
             // Both extras carry the same request.json() in TizenPlugin, but
             // only one is present when nothing was enacted.
-            val predictions = PredictionParser.parse(
+            val parsed = PredictionParser.parse(
                 bundle.getString("enacted") ?: bundle.getString("suggested"),
                 loopMs / 1000L,
             )
+            val predictions = if (parsed.isEmpty) carriedPredictions(previous) else parsed
 
             return GlucoseSnapshot(
                 bgMgdl = Math.round(bg).toInt(),
@@ -112,33 +135,59 @@ data class GlucoseSnapshot(
                 deltaMgdl = Math.round(delta ?: 0.0).toInt(),
                 epochSeconds = timestampMs / 1000L,
                 mmol = mmol,
-                highMgdl = readThresholdMgdl(bundle, "high", mmol, DEFAULT_HIGH_MGDL),
-                lowMgdl = readThresholdMgdl(bundle, "low", mmol, DEFAULT_LOW_MGDL),
+                highMgdl = readThresholdMgdl(
+                    bundle, "high", mmol, previous?.highMgdl ?: DEFAULT_HIGH_MGDL),
+                lowMgdl = readThresholdMgdl(
+                    bundle, "low", mmol, previous?.lowMgdl ?: DEFAULT_LOW_MGDL),
 
-                iobX100 = Math.round((optDouble(bundle, "iob") ?: 0.0) * 100).toInt(),
+                iobX100 = optDouble(bundle, "iob")?.let { Math.round(it * 100).toInt() }
+                    ?: previous?.iobX100 ?: 0,
                 // AAPS sends -1 for "COB not available"; keep that distinct from 0 g.
-                cobG = (optDouble(bundle, "cob") ?: -1.0).let {
-                    if (it < 0) -1 else Math.round(it).toInt()
-                },
-                basalX100 = Math.round(runningBasal * 100).toInt(),
-                tbrActive = tbrActive,
+                cobG = optDouble(bundle, "cob")?.let { if (it < 0) -1 else Math.round(it).toInt() }
+                    ?: previous?.cobG ?: -1,
+                basalX100 = if (hasBasalSection) Math.round(runningBasal * 100).toInt()
+                    else previous?.basalX100 ?: 0,
+                tbrActive = if (hasBasalSection) tbrActive else previous?.tbrActive ?: false,
 
-                loopEpochSeconds = loopMs / 1000L,
-                loopState = loopState,
+                loopEpochSeconds = if (hasLoopSection) loopMs / 1000L
+                    else previous?.loopEpochSeconds ?: 0L,
+                loopState = if (hasLoopSection) loopState
+                    else previous?.loopState ?: PebbleProtocol.LoopState.UNKNOWN,
 
-                pumpBattery = if (bundle.containsKey("pumpBattery")) bundle.getInt("pumpBattery") else -1,
-                phoneBattery = if (bundle.containsKey("phoneBattery")) bundle.getInt("phoneBattery") else -1,
+                pumpBattery = if (bundle.containsKey("pumpBattery")) bundle.getInt("pumpBattery")
+                    else previous?.pumpBattery ?: -1,
                 reservoirX10 = optDouble(bundle, "pumpReservoir")
-                    ?.let { Math.round(it * 10).toInt() } ?: -1,
-                pumpText = bundle.getString("pumpStatus").orEmpty().trim().take(MAX_TEXT),
+                    ?.let { Math.round(it * 10).toInt() } ?: previous?.reservoirX10 ?: -1,
+                pumpText = bundle.getString("pumpStatus")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.take(MAX_TEXT) ?: previous?.pumpText.orEmpty(),
 
-                profileText = profileName.take(MAX_TEXT),
-                tempProfile = isTempProfile(profileName),
+                profileText = profileName?.take(MAX_TEXT) ?: previous?.profileText.orEmpty(),
+                tempProfile = if (profileName != null) isTempProfile(profileName)
+                    else previous?.tempProfile ?: false,
 
                 predIob = predictions.iob,
                 predUam = predictions.uam,
                 predStartEpochSeconds = predictions.startEpochSeconds,
             )
+        }
+
+        /**
+         * The previous broadcast forecast, if it is still recent enough to mean
+         * anything.
+         *
+         * [PredictionParser.toFutureBuckets] already drops points that have
+         * fallen into the past, so a carried curve shortens honestly as it ages.
+         * The cap stops a long-dead one lingering on the graph after the loop
+         * has stopped running.
+         */
+        private fun carriedPredictions(previous: GlucoseSnapshot?): PredictionParser.Predictions {
+            if (previous == null || previous.predStartEpochSeconds <= 0) {
+                return PredictionParser.Predictions.NONE
+            }
+            val ageSeconds = System.currentTimeMillis() / 1000L - previous.predStartEpochSeconds
+            if (ageSeconds > PREDICTION_MAX_AGE_SECONDS) return PredictionParser.Predictions.NONE
+            return PredictionParser.Predictions(
+                previous.predIob, previous.predUam, previous.predStartEpochSeconds)
         }
 
         /**

@@ -10,6 +10,49 @@ import org.junit.Test
  */
 class PebbleProtocolTest {
 
+    private fun decodeIob(b: Byte): Int? {
+        val raw = b.toInt() and 0xFF
+        return if (raw == 0) null else raw - PebbleProtocol.IOB_BYTE_OFFSET
+    }
+
+    @Test
+    fun `encodeIobByte keeps 0 free for no data`() {
+        assertEquals(0, PebbleProtocol.encodeIobByte(null).toInt())
+        // 0 U is an ordinary reading and must not collide with the gap marker.
+        assertEquals(0, decodeIob(PebbleProtocol.encodeIobByte(0)))
+    }
+
+    @Test
+    fun `encodeIobByte round-trips to tenths of a unit`() {
+        assertEquals(19, decodeIob(PebbleProtocol.encodeIobByte(191)))
+        assertEquals(0, decodeIob(PebbleProtocol.encodeIobByte(4)))
+        assertEquals(1, decodeIob(PebbleProtocol.encodeIobByte(5)))
+        assertEquals(120, decodeIob(PebbleProtocol.encodeIobByte(1200)))
+    }
+
+    @Test
+    fun `encodeIobByte handles the negative IOB a zero temp produces`() {
+        assertEquals(-8, decodeIob(PebbleProtocol.encodeIobByte(-80)))
+        assertEquals(-1, decodeIob(PebbleProtocol.encodeIobByte(-10)))
+    }
+
+    @Test
+    fun `encodeIobByte rounds halves towards positive, as Math round does`() {
+        // Worth pinning rather than assuming: -0.85 U becomes -8, not -9. The
+        // difference is a tenth of a unit on a 22px band, but a test that
+        // assumed otherwise would fail for the wrong reason later.
+        assertEquals(-8, decodeIob(PebbleProtocol.encodeIobByte(-85)))
+        assertEquals(9, decodeIob(PebbleProtocol.encodeIobByte(85)))
+    }
+
+    @Test
+    fun `encodeIobByte clamps rather than wrapping`() {
+        // Nothing a pump produces reaches either end, but a wrap would draw a
+        // huge bar for a tiny value, which is worse than a clipped one.
+        assertEquals(-50, decodeIob(PebbleProtocol.encodeIobByte(-9999)))
+        assertEquals(204, decodeIob(PebbleProtocol.encodeIobByte(99999)))
+    }
+
     @Test
     fun `maps every AAPS trend arrow string`() {
         val expected = mapOf(

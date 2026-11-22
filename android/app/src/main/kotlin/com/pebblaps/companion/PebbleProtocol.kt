@@ -40,8 +40,10 @@ object PebbleProtocol {
     const val KEY_LOOP_EPOCH = 10u
     const val KEY_LOOP_STATE = 11u
     const val KEY_PUMP_BATTERY = 12u
-    const val KEY_PHONE_BATTERY = 13u
+    // 13 reserved: phone battery, sent and displayed until the watch
+    // dropped it. Never reuse the number - the key space is frozen.
     const val KEY_RESERVOIR_X10 = 14u
+    /** Reserved: AAPS short pump status, no longer rendered on the watch. */
     const val KEY_PUMP_TEXT = 15u
 
     // Watch -> phone, 16..21.
@@ -73,6 +75,29 @@ object PebbleProtocol {
     const val KEY_PRED_IOB = 27u
     const val KEY_PRED_UAM = 28u
 
+    // 29..33 are the Clay settings, which reach the watch from PebbleKit JS
+    // rather than from here: CFG_SHOW_GRAPH, CFG_UNITS and the three colours.
+    // They live in the watchapp's package.json only.
+
+    /**
+     * IOB history, oldest to newest, on the same grid and window as
+     * [KEY_BG_HISTORY]. See [encodeIobByte] for why it needs its own encoding.
+     */
+    const val KEY_IOB_HISTORY = 34u
+
+    // 35 is CFG_SHOW_INSULIN, another Clay setting - package.json only.
+
+    /**
+     * Reserved for phase 2: individual boluses.
+     *
+     * The AAPS status broadcast carries a single current `iob` and no treatment
+     * list at all, so discrete boluses cannot be drawn honestly from phase 1
+     * data - only inferred from IOB jumps, which is not something to put on a
+     * glucose display. An in-AAPS plugin can read the treatments table directly.
+     * The number is frozen now so it stays free.
+     */
+    const val KEY_BOLUS_HISTORY = 36u
+
     /** Minutes per bucket, past and future alike. */
     const val HISTORY_STEP_MINUTES = 5
 
@@ -95,6 +120,27 @@ object PebbleProtocol {
     fun encodeHistoryByte(bgMgdl: Int?): Byte {
         if (bgMgdl == null || bgMgdl <= 0) return 0
         return ((bgMgdl / 2).coerceIn(1, 255)).toByte()
+    }
+
+    /**
+     * How far [encodeIobByte] shifts its values, so 0 stays free as "no data".
+     * The watch subtracts the same constant.
+     */
+    const val IOB_BYTE_OFFSET = 51
+
+    /**
+     * Encodes IOB into one history byte. Returns 0 for "no data".
+     *
+     * [encodeHistoryByte]'s scheme cannot be reused. For glucose, 0 is safely
+     * impossible and so does duty as the gap marker; for insulin, 0 U is an
+     * entirely ordinary reading and IOB goes *negative* after a zero temp. Hence
+     * the offset: IOB in U x10 = value - [IOB_BYTE_OFFSET], covering -5.0 U to
+     * +20.4 U, which is well outside anything a pump will produce.
+     */
+    fun encodeIobByte(iobX100: Int?): Byte {
+        if (iobX100 == null) return 0
+        val x10 = Math.round(iobX100 / 10.0).toInt()
+        return ((x10 + IOB_BYTE_OFFSET).coerceIn(1, 255)).toByte()
     }
 
     /**

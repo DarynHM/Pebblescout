@@ -77,7 +77,7 @@ class GlucoseSnapshotTest {
         val pumpOnly = Bundle().apply {
             putLong("pumpTimeStamp", 1_754_000_000_000L)
             putDouble("pumpReservoir", 143.0)
-            putInt("phoneBattery", 82)
+            putInt("pumpBattery", 82)
         }
         assertNull(GlucoseSnapshot.fromAapsBundle(pumpOnly))
     }
@@ -109,5 +109,116 @@ class GlucoseSnapshotTest {
     fun `rounds rather than truncates`() {
         assertEquals(113, GlucoseSnapshot.fromAapsBundle(aapsBundle(glucoseMgdl = 112.6))!!.bgMgdl)
         assertEquals(112, GlucoseSnapshot.fromAapsBundle(aapsBundle(glucoseMgdl = 112.4))!!.bgMgdl)
+    }
+
+    // -----------------------------------------------------------------------
+    // Carry-forward
+    //
+    // AAPS broadcasts on EventOverviewBolusProgress and
+    // EventAutosensCalculationFinished as well as on loop runs, and those
+    // bundles routinely omit whole sections. Resetting on a partial bundle made
+    // the watch blink to "No loop data" and IOB 0.00U several times an hour.
+    // -----------------------------------------------------------------------
+
+    private fun fullSnapshot() = GlucoseSnapshot(
+        bgMgdl = 100,
+        trend = PebbleProtocol.Trend.FLAT,
+        deltaMgdl = 1,
+        epochSeconds = 1_753_999_000L,
+        mmol = false,
+        highMgdl = 180,
+        lowMgdl = 72,
+        iobX100 = 191,
+        cobG = 24,
+        basalX100 = 85,
+        tbrActive = true,
+        loopEpochSeconds = 1_753_999_500L,
+        loopState = PebbleProtocol.LoopState.ENACTED,
+        pumpBattery = 87,
+        reservoirX10 = 1430,
+        pumpText = "Omnipod 143U",
+        profileText = "Default (90%)",
+        tempProfile = true,
+    )
+
+    @Test
+    fun `a partial bundle keeps the previous loop, pump and treatment values`() {
+        val s = GlucoseSnapshot.fromAapsBundle(aapsBundle(), fullSnapshot())!!
+
+        assertEquals(1_753_999_500L, s.loopEpochSeconds)
+        assertEquals(PebbleProtocol.LoopState.ENACTED, s.loopState)
+        assertEquals(87, s.pumpBattery)
+        assertEquals(1430, s.reservoirX10)
+        assertEquals("Omnipod 143U", s.pumpText)
+        assertEquals(191, s.iobX100)
+        assertEquals(24, s.cobG)
+        assertEquals(85, s.basalX100)
+        assertEquals(true, s.tbrActive)
+        assertEquals("Default (90%)", s.profileText)
+        assertEquals(true, s.tempProfile)
+    }
+
+    @Test
+    fun `glucose always comes from the new bundle, never the previous one`() {
+        val s = GlucoseSnapshot.fromAapsBundle(
+            aapsBundle(glucoseMgdl = 143.0, deltaMgdl = 7.0, timestampMs = 1_754_000_300_000L),
+            fullSnapshot(),
+        )!!
+        assertEquals(143, s.bgMgdl)
+        assertEquals(7, s.deltaMgdl)
+        assertEquals(1_754_000_300L, s.epochSeconds)
+    }
+
+    /** Guards the default parameter: no previous must behave exactly as before. */
+    @Test
+    fun `without a previous snapshot a partial bundle still yields the defaults`() {
+        val s = GlucoseSnapshot.fromAapsBundle(aapsBundle())!!
+        assertEquals(0L, s.loopEpochSeconds)
+        assertEquals(PebbleProtocol.LoopState.UNKNOWN, s.loopState)
+        assertEquals(-1, s.pumpBattery)
+        assertEquals(-1, s.reservoirX10)
+        assertEquals(0, s.iobX100)
+        assertEquals(-1, s.cobG)
+        assertEquals(0, s.basalX100)
+        assertEquals(false, s.tbrActive)
+        assertEquals("", s.profileText)
+    }
+
+    /**
+     * A bundle that does carry the section wins over the previous one, including
+     * when the new value is a legitimate zero - the case a naive
+     * "carry forward anything falsy" merge would get wrong.
+     */
+    @Test
+    fun `a present section overrides the previous value even when it is zero`() {
+        val bundle = aapsBundle().apply {
+            putDouble("iob", 0.0)
+            putDouble("baseBasal", 0.0)
+        }
+        val s = GlucoseSnapshot.fromAapsBundle(bundle, fullSnapshot())!!
+        assertEquals(0, s.iobX100)
+        assertEquals(0, s.basalX100)
+        // No temp basal keys in this bundle, but the section was present.
+        assertEquals(false, s.tbrActive)
+    }
+
+    @Test
+    fun `a recent forecast is carried forward and a stale one is dropped`() {
+        val nowSeconds = System.currentTimeMillis() / 1000L
+
+        val recent = fullSnapshot().copy(
+            predIob = listOf(120, 118, 115),
+            predStartEpochSeconds = nowSeconds - 300,
+        )
+        assertEquals(
+            listOf(120, 118, 115),
+            GlucoseSnapshot.fromAapsBundle(aapsBundle(), recent)!!.predIob,
+        )
+
+        val stale = recent.copy(predStartEpochSeconds = nowSeconds - (30 * 60))
+        assertEquals(
+            emptyList<Int>(),
+            GlucoseSnapshot.fromAapsBundle(aapsBundle(), stale)!!.predIob,
+        )
     }
 }

@@ -23,8 +23,9 @@ app owns the radio — the same arrangement AAPS uses with Galaxy Wearable for W
 
 ## Status
 
-Phase 1: read-only display of the current reading. Verified in the Pebble emulator and by unit
-tests; **not yet run against real AAPS on real hardware.**
+Phase 1: read-only display of the current reading, plus insulin on board over the same two hours.
+Verified in the Pebble emulator and by unit tests; **not yet run against real AAPS on real
+hardware.**
 
 ## Setup
 
@@ -69,6 +70,7 @@ picker and can only offer colours the display can actually produce.
 | Setting | Effect |
 |---|---|
 | **Show graph** | Off hides the graph and shows a much larger glucose value |
+| **Show insulin** | Off hides the IOB strip under the graph and gives the height back to the readings |
 | **Glucose units** | Follow AndroidAPS (default), or force mg/dL / mmol/L on the watch only |
 | **Below / In range / Above range colours** | Applied to the value and the graph dots |
 
@@ -166,12 +168,15 @@ adb shell am broadcast -a $A -n $P --ei bg 112 --ei trend 0 --ez mmol true --ei 
 `FailedDifferentAppOpen` unless the watchapp already happens to be in the foreground — AppMessage
 only ever reaches the foreground app.
 
-`--ez fakeHistory true` seeds a plausible three-hour curve, including a deliberate three-bucket
+`--ez fakeHistory true` seeds a plausible two-hour curve, including a deliberate three-bucket
 dropout, so the graph and its gap handling can be checked without wearing the thing for an
-afternoon. Other overrides: `iob100`, `cob`, `basal100`, `tbr`, `loopAgeMin`, `loopState`,
-`pumpBattery`, `phoneBattery`, `reservoir10`, `pumpText`, `profile`, `tempProfile`.
+afternoon. It seeds the IOB series too — a bolus partway in decaying towards whatever `iob100` says,
+with its own gap in *different* buckets, so the two are visibly independent. Other overrides:
+`iob100`, `cob`, `basal100`, `tbr`, `loopAgeMin`, `loopState`, `pumpBattery`, `reservoir10`,
+`pumpText`, `profile`, `tempProfile`.
 
-To watch the graph build up from nothing, clear it first:
+To watch the graph build up from nothing, clear it first — this drops both series, so the insulin
+strip disappears until IOB has accumulated again:
 
 ```bash
 adb shell run-as com.pebblaps.companion rm \
@@ -225,6 +230,52 @@ Both parts matter: an intent with **no** `-t` cannot match a filter that require
 `file://` URIs fail under scoped storage because the Core app can't read them. Hence the MediaStore
 `content://` URI plus `FLAG_GRANT_READ_URI_PERMISSION` (`0x1`).
 
+## Reading the display
+
+```
+ 112 ↗ +12                        glucose, trend, change since the last reading
+                             now  age of the reading, or STALE past 15 minutes
+ 1.91U   24g      0.85U/h         IOB, COB, running basal (cyan when a TBR is active)
+ Loop 4m       Default (90%)      time since the last AAPS loop run, active profile
+ ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄       history, then predictions past the "now" divider
+ ▁▂▃▄▅▅▄▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁        insulin on board, same two hours, its own scale
+ Reservoir 14.3U  Pump bat 87%
+```
+
+`Loop 4m` is how long ago AndroidAPS last ran its loop, not how long ago the watch heard from the
+phone. Green under 15 minutes, red beyond. A trailing dot and a dimmer green — `Loop 4m .` — means
+that run only produced a *suggestion* and did not enact anything on the pump. `No loop data` means
+AAPS has not reported a loop run at all.
+
+`Pump bat` is the pump's battery and `Reservoir` its remaining insulin, both as AAPS reports them.
+Neither refers to the watch or the phone.
+
+A reading older than 15 minutes greys out entirely and the age is replaced by `STALE`, so an old
+number is never presented as a current one.
+
+The cyan strip under the graph is **insulin on board** over the same two hours, on its own scale —
+never less than 1.00 U tall, so a trace of IOB does not read as a lot of it. A bucket with no
+reading gets no column, the same gap convention the dots above use. If IOB has gone negative, which
+happens after a zero temp, a zero line appears and the columns hang below it. Individual boluses
+are not drawn: see "Where the graph data comes from".
+
+## Opening the app
+
+The last reading is on screen the moment the app opens. It is kept in watch flash, so it survives
+exiting the app, a watch reboot, and the app being evicted for memory — there is no waiting screen
+unless nothing has ever arrived.
+
+That reading is cached, not current, and is marked as such: the age carries a trailing dot —
+`4m .` — until the phone answers, the same convention `Loop 4m .` uses for a suggested-only loop.
+Everything else ages honestly on its own, because the timestamps on the wire are absolute rather
+than relative: a restored reading greys to `STALE` on schedule, and the graph is shifted so its
+newest dot sits at the time it actually happened, leaving a visible gap up to now rather than
+pretending the last reading is the current one. Restored predictions are discarded outright — a
+forecast made an hour ago is not a forecast.
+
+Meanwhile the watch asks the phone for fresh data, retrying on a backoff for about 40 seconds and
+again whenever the phone reconnects. A press of **SELECT** restarts that at any time.
+
 ## Wire protocol
 
 Key numbers are frozen and shared between `watchapp/package.json` (`messageKeys`) and
@@ -246,9 +297,9 @@ this at build time — a mismatch shows up as a watch that displays nothing, wit
 | 10 | `LOOP_EPOCH` | → watch | unix seconds of last loop run |
 | 11 | `LOOP_STATE` | → watch | 0 unknown, 1 suggested, 2 enacted |
 | 12 | `PUMP_BATTERY` | → watch | %, −1 unknown |
-| 13 | `PHONE_BATTERY` | → watch | %, −1 unknown |
+| 13 | reserved | — | was phone battery; never reuse the number |
 | 14 | `RESERVOIR_X10` | → watch | units ×10, −1 unknown |
-| 15 | `PUMP_TEXT` | → watch | AAPS short pump status |
+| 15 | reserved | — | AAPS short pump status, no longer displayed |
 | 16 | `REQUEST` | → phone | watch asks for current data |
 | 17–21 | reserved | → phone | carbs, temp target, pump disconnect, confirm token |
 | 22 | `BG_HISTORY` | → watch | byte array, see below |
@@ -256,27 +307,56 @@ this at build time — a mismatch shows up as a watch that displays nothing, wit
 | 24 | `PROFILE_TEXT` | → watch | active profile name |
 | 25 | `TEMP_PROFILE` | → watch | profile switch active |
 | 26 | `TBR_ACTIVE` | → watch | temp basal running |
+| 27 | `PRED_IOB` | → watch | AAPS predicted BG, IOB curve, see below |
+| 28 | `PRED_UAM` | → watch | AAPS predicted BG, UAM curve |
+| 29 | `CFG_SHOW_GRAPH` | → watch | Clay setting |
+| 30 | `CFG_UNITS` | → watch | Clay setting, 0 follow AAPS / 1 mg/dL / 2 mmol/L |
+| 31–33 | `CFG_COLOR_*` | → watch | Clay settings: below / in range / above |
+| 34 | `IOB_HISTORY` | → watch | byte array, insulin on board, see below |
+| 35 | `CFG_SHOW_INSULIN` | → watch | Clay setting |
+| 36 | reserved | → watch | `BOLUS_HISTORY`, phase 2; never reuse the number |
 
 Display keys resume at 22 because 16–21 were already frozen for the command block before the graph
 was added.
 
-`BG_HISTORY` is one byte per fixed 5-minute bucket, oldest first, 36 buckets = 3 hours. `0` means
+`BG_HISTORY` is one byte per fixed 5-minute bucket, oldest first, 24 buckets = 2 hours. `0` means
 no reading in that bucket and is drawn as a gap; otherwise mg/dL = value × 2. Fixed buckets rather
 than raw points keep the x-axis honest — CGM readings are only nominally 5 minutes apart, and
 plotting them evenly spaced would quietly compress a dropout into looking like normal sampling.
 
-The full dictionary is roughly 280 bytes, so the watchapp opens a 512-byte inbox.
+`PRED_IOB` and `PRED_UAM` use the same encoding running forward from now, 12 buckets = 1 hour, and
+are drawn to the right of a divider so a forecast is never mistaken for a reading that happened.
+They are sent only when the last loop run actually produced them.
+
+`IOB_HISTORY` shares the grid and window but needs a different encoding. Glucose can spend `0` on
+"no data" because 0 mg/dL is impossible; 0 U of insulin on board is an ordinary reading, and IOB
+goes *negative* after a zero temp. So the values are offset: `0` still means no data, otherwise
+**U × 10 = value − 51**, which covers −5.0 U to +20.4 U.
+
+The full dictionary is roughly 310 bytes, so the watchapp opens a 512-byte inbox.
 
 ### Where the graph data comes from
 
 **Phase 1 accumulates history on the phone**, so the graph starts empty on a fresh install and
-fills in over about three hours. This isn't a shortcut — the AAPS status broadcast carries only the
+fills in over about two hours. This isn't a shortcut — the AAPS status broadcast carries only the
 current reading, and AAPS exposes no ContentProvider or other query interface for history (verified
 against the running app: only Firebase, androidx-startup and FileProvider are declared).
 
 Readings are deduped by timestamp, which matters because AAPS broadcasts on three separate events
 (`EventLoopUpdateGui`, `EventAutosensCalculationFinished`, `EventOverviewBolusProgress`), so the
 same reading arrives several times per CGM sample.
+
+The IOB curve is accumulated the same way, as a second series on the same grid, but keyed by the
+*broadcast's* clock rather than the reading's. That difference matters: those three broadcasts share
+one `glucoseTimeStamp` while carrying different IOB, so keying IOB on the reading would collapse
+them onto each other and throw away the newest.
+
+**Individual boluses are not drawn, and cannot be in phase 1.** The AAPS broadcast carries a single
+current `iob` — no treatment list, no IOB array, not even a `bolusIob`/`basalIob` split. The only
+way to put bolus markers on the graph from this data is to infer them from jumps in IOB, and
+inferred treatments on a glucose display are exactly the kind of thing this app should not do. They
+wait for the phase-2 plugin, which can read the treatments table directly. Key 36 is reserved for
+them already.
 
 Phase 2 deletes `HistoryStore` outright: an in-AAPS plugin reads the glucose table directly, the way
 the Garmin plugin does via `LoopHub.getGlucoseValues(from, ascending)`.
@@ -303,6 +383,11 @@ Intended command surface is AAPS's own `LoopHub` plus temp targets: carbs, pump
 connect/disconnect, heart rate, refresh, and Eating Soon / Activity / Hypo / cancel.
 **No bolus** — AAPS's Garmin plugin deliberately excludes insulin delivery, and inheriting that
 line is both safer and far more likely to be accepted upstream.
+
+It also unlocks individual boluses on the graph, which the broadcast cannot supply. AAPS's own
+convention is worth matching: manual boluses as blue triangles on the BG curve with the amount
+labelled, SMBs as blue triangles along the bottom. (Note that the yellow line on the AAPS overview
+graph is the insulin *activity* curve, not IOB — IOB lives in a sub-graph.)
 
 The watchapp, UUID and wire protocol carry over unchanged. When AAPS gains the plugin, its
 package IDs go **ahead** of the companion in the `companionApp` list (`info.nightscout.androidaps`,

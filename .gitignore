@@ -71,3 +71,6 @@ dkms.conf
 /android/app/build/
 /android/local.properties
 /android/.kotlin/
+
+# waf lock file written by every pebble build
+/watchapp/.lock-waf*
