@@ -1,4 +1,4 @@
-// PebblNS data model: turns Nightscout API responses into the watch's wire
+// Pebblescout data model: turns Nightscout API responses into the watch's wire
 // format.
 //
 // Pure functions only - no Pebble, XHR or localStorage globals - so the whole
@@ -245,6 +245,43 @@ function normaliseThreshold(value) {
   return Math.round(value < 40 ? value * MGDL_PER_MMOL : value);
 }
 
+// The target range when neither the user nor Nightscout gives one: 5.0 to 9.0
+// mmol/L. Must match the fallbacks in main.c's init().
+var DEFAULT_LOW_MGDL = 90;
+var DEFAULT_HIGH_MGDL = 162;
+
+// One end of the range as typed on the settings page, in mg/dL, or null when it
+// is blank or not a plausible glucose. Either unit, told apart as above; a comma
+// is taken as a decimal point.
+function parseRangeValue(text) {
+  var s = String(text === undefined || text === null ? '' : text).replace(/\s/g, '').replace(',', '.');
+  if (!/^\d+(\.\d*)?$/.test(s)) return null;
+  var mgdl = normaliseThreshold(parseFloat(s));
+  return mgdl !== null && mgdl >= 40 && mgdl <= 400 ? mgdl : null;
+}
+
+// The target range: each end the user's own if given, else Nightscout's, else the
+// default. custom is { low, high } from parseRangeValue; status is parseStatus's,
+// or null when not known yet, in which case an end nobody has given is not known
+// either and neither is returned: half a range could cross the half the watch
+// already has. A range the wrong way round is ignored.
+function resolveRange(custom, status) {
+  var own = custom || {};
+  function ordered(low, high) { return isNum(low) && isNum(high) && low < high; }
+  function end(value, fallback) { return isNum(value) ? value : fallback; }
+
+  if (ordered(own.low, own.high)) return { low: own.low, high: own.high };
+  if (!status) return { low: null, high: null };
+  var low = end(status.lowMgdl, DEFAULT_LOW_MGDL);
+  var high = end(status.highMgdl, DEFAULT_HIGH_MGDL);
+  if (!ordered(low, high)) {
+    low = DEFAULT_LOW_MGDL;
+    high = DEFAULT_HIGH_MGDL;
+  }
+  var mixed = { low: end(own.low, low), high: end(own.high, high) };
+  return ordered(mixed.low, mixed.high) ? mixed : { low: low, high: high };
+}
+
 // /api/v1/status.json -> { mmol, highMgdl, lowMgdl } (fields may be null).
 function parseStatus(status) {
   var settings = (status && status.settings) || {};
@@ -298,6 +335,7 @@ function parseEntries(entries, nowSec) {
     delta: delta,
     trend: resolveTrend(directions[newest.t], delta),
     history: toBuckets(points, nowSec, encodeHistoryByte),
+    points: points,  // exact values, newest first; the bytes above are halved
   };
 }
 
@@ -360,6 +398,10 @@ function parseDeviceStatus(records, nowSec) {
     sensX100: null,
     reasonText: null,
     tbrEndEpoch: null,
+    // When the IOB and the pump figures were current. Either can be older than
+    // the loop run: the pump's come from whichever record last carried them.
+    iobEpoch: null,
+    pumpEpoch: null,
   };
   var list = (records || []).slice();
   list.sort(function (a, b) { return epochSeconds(b) - epochSeconds(a); });
@@ -383,7 +425,10 @@ function parseDeviceStatus(records, nowSec) {
   if (newestLoop) {
     var aps = newestLoop.openaps;
     var loopIob = readIob(aps);
-    if (loopIob) out.iobX100 = Math.round(loopIob.iob * 100);
+    if (loopIob) {
+      out.iobX100 = Math.round(loopIob.iob * 100);
+      out.iobEpoch = loopIob.t || epochSeconds(newestLoop) || null;
+    }
 
     var suggested = aps.suggested || null;
     var enacted = aps.enacted || null;
@@ -426,6 +471,7 @@ function parseDeviceStatus(records, nowSec) {
 
   if (newestPump) {
     var pump = newestPump.pump;
+    out.pumpEpoch = isoSeconds(pump.clock) || epochSeconds(newestPump) || null;
     if (pump.battery && isNum(pump.battery.percent)) out.pumpBattery = Math.round(pump.battery.percent);
     if (isNum(pump.reservoir)) out.reservoirX10 = Math.round(pump.reservoir * 10);
     var ext = pump.extended;
@@ -586,8 +632,11 @@ function buildMessage(parts) {
   // status must produce, rather than flipping a mmol/L user to mg/dL.
   if (parts.status) msg.UNITS_MMOL = status.mmol ? 1 : 0;
   if (isNum(bg.delta)) msg.DELTA_MGDL = bg.delta;
-  if (isNum(status.highMgdl)) msg.HIGH_MGDL = status.highMgdl;
-  if (isNum(status.lowMgdl)) msg.LOW_MGDL = status.lowMgdl;
+  var range = resolveRange(parts.customRange, parts.status);
+  if (range.low !== null) {
+    msg.HIGH_MGDL = range.high;
+    msg.LOW_MGDL = range.low;
+  }
 
   if (isNum(ds.iobX100)) msg.IOB_X100 = ds.iobX100;
   if (isNum(ds.cobG)) msg.COB_G = ds.cobG;
@@ -661,12 +710,17 @@ module.exports = {
   encodeHistoryByte: encodeHistoryByte,
   encodeIobByte: encodeIobByte,
   encodeInsulinByte: encodeInsulinByte,
+  gridStart: gridStart,
   toBuckets: toBuckets,
   toSumBuckets: toSumBuckets,
   toFutureBuckets: toFutureBuckets,
   resolveTrend: resolveTrend,
   computeDelta: computeDelta,
   normaliseThreshold: normaliseThreshold,
+  parseRangeValue: parseRangeValue,
+  resolveRange: resolveRange,
+  DEFAULT_LOW_MGDL: DEFAULT_LOW_MGDL,
+  DEFAULT_HIGH_MGDL: DEFAULT_HIGH_MGDL,
   parseStatus: parseStatus,
   parseEntries: parseEntries,
   parseDeviceStatus: parseDeviceStatus,

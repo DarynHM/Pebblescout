@@ -1,4 +1,4 @@
-// Clay configuration page for PebblNS.
+// Clay configuration page for Pebblescout.
 //
 // The "color" component renders Pebble's own 64-colour picker, so the choices
 // are guaranteed to be colours the display can actually produce.
@@ -8,18 +8,19 @@
 // before the user has ever saved.
 //
 // CFG_NS_URL and CFG_NS_TOKEN stay on the phone: index.js strips them before
-// the settings go to the watch.
+// the settings go to the watch. So do CFG_RANGE_LOW and CFG_RANGE_HIGH.
+//
+// No more than three sentences on the whole page (index.test.js counts): labels and
+// placeholders say the rest, and docs/REFERENCE.md explains.
 
 module.exports = [
   {
     type: 'heading',
-    defaultValue: 'PebblNS',
+    defaultValue: 'Pebblescout (Nightscout standalone app)',
   },
   {
     type: 'text',
-    defaultValue:
-      'Shows your Nightscout data on the watch. Display only: nothing here ' +
-      'changes Nightscout, and none of it should be relied on for dosing decisions.',
+    defaultValue: 'Display only: not for dosing decisions.',
   },
 
   {
@@ -30,11 +31,10 @@ module.exports = [
         messageKey: 'CFG_NS_URL',
         type: 'input',
         label: 'Site URL',
-        description: 'For example https://my-site.example.com',
         defaultValue: '',
         attributes: {
           type: 'url',
-          placeholder: 'https://',
+          placeholder: 'https://my-site.example.com',
           autocapitalize: 'off',
           autocorrect: 'off',
         },
@@ -43,10 +43,7 @@ module.exports = [
         messageKey: 'CFG_NS_TOKEN',
         type: 'input',
         label: 'Access token',
-        description:
-          'Leave empty if your site is publicly readable. Otherwise create a ' +
-          'token in Nightscout under Admin Tools with only the "readable" role. ' +
-          'Do not use your API secret.',
+        description: 'Leave empty for a public site. Use a read-only token, never your API secret.',
         defaultValue: '',
         attributes: {
           type: 'password',
@@ -62,16 +59,9 @@ module.exports = [
     items: [
       { type: 'heading', defaultValue: 'Layout' },
       {
-        type: 'text',
-        defaultValue:
-          'The glucose value, trend, change and reading age are always shown. ' +
-          'Anything turned off here frees its space for the graph.',
-      },
-      {
         messageKey: 'CFG_SHOW_TIME',
         type: 'toggle',
         label: 'Show time',
-        description: 'The current time across the top, in the watch\'s 12/24-hour style.',
         defaultValue: true,
       },
       {
@@ -90,42 +80,30 @@ module.exports = [
         messageKey: 'CFG_SHOW_PUMP',
         type: 'toggle',
         label: 'Show reservoir and pump battery',
-        description:
-          'The bottom line. A Nightscout problem is still shown there when this is off.',
         defaultValue: true,
       },
       {
         messageKey: 'CFG_SHOW_GRAPH',
         type: 'toggle',
         label: 'Show graph',
-        description:
-          'Turn off to hide the history and prediction graph and show a much ' +
-          'larger glucose value instead.',
         defaultValue: true,
       },
       {
         messageKey: 'CFG_SHOW_INSULIN',
         type: 'toggle',
         label: 'Show insulin',
-        description:
-          'Adds a strip under the graph showing insulin on board over the same ' +
-          'two hours.',
         defaultValue: true,
       },
       {
         messageKey: 'CFG_SHOW_BOLUSES',
         type: 'toggle',
         label: 'Show boluses',
-        description: 'Boluses with their amounts on the graph, and SMBs along its bottom.',
         defaultValue: true,
       },
       {
         messageKey: 'CFG_SHOW_PREDICTIONS',
         type: 'toggle',
         label: 'Show predictions',
-        description:
-          'The loop\'s forecast to the right of the graph. Off gives the history ' +
-          'the full width.',
         defaultValue: true,
       },
     ],
@@ -139,9 +117,6 @@ module.exports = [
         messageKey: 'CFG_UNITS',
         type: 'select',
         label: 'Glucose units',
-        description:
-          'Follow Nightscout uses your site\'s display units. The other two ' +
-          'override it on the watch only.',
         defaultValue: '0',
         options: [
           { label: 'Follow Nightscout', value: '0' },
@@ -155,13 +130,28 @@ module.exports = [
   {
     type: 'section',
     items: [
-      { type: 'heading', defaultValue: 'Glucose colours' },
+      { type: 'heading', defaultValue: 'Target range' },
       {
-        type: 'text',
-        defaultValue:
-          'Applied to the glucose value and the graph dots. The thresholds ' +
-          'themselves are your Nightscout target range.',
+        messageKey: 'CFG_RANGE_LOW',
+        type: 'input',
+        label: 'Low (mmol/L or mg/dL)',
+        defaultValue: '',
+        attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
       },
+      {
+        messageKey: 'CFG_RANGE_HIGH',
+        type: 'input',
+        label: 'High (mmol/L or mg/dL)',
+        defaultValue: '',
+        attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
+      },
+    ],
+  },
+
+  {
+    type: 'section',
+    items: [
+      { type: 'heading', defaultValue: 'Glucose colours' },
       {
         messageKey: 'CFG_COLOR_LOW',
         type: 'color',
@@ -194,9 +184,6 @@ module.exports = [
         messageKey: 'CFG_ANIMATIONS',
         type: 'toggle',
         label: 'Animations',
-        description:
-          'The graph wipe-in, the new-reading pulse, sliding screens and lists, and ' +
-          'the spinning refresh badge. Off shows every change at once.',
         defaultValue: true,
       },
     ],

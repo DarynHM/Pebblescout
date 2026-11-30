@@ -1,16 +1,20 @@
 {
-  "name": "pebblns",
-  "author": "PebblNS",
-  "version": "0.6.1",
+  "name": "pebblescout",
+  "author": "Pebblescout",
+  "description": "Pebblescout (Nightscout standalone app): Nightscout glucose and loop data on Pebble, with complications for other watchfaces",
+  "version": "0.11.0",
   "keywords": [
-    "pebble-app"
+    "pebble-app",
+    "nightscout",
+    "cgm",
+    "glucose"
   ],
   "private": true,
   "dependencies": {
     "@rebble/clay": "^1.0.10"
   },
   "pebble": {
-    "displayName": "PebblNS",
+    "displayName": "Pebblescout",
     "uuid": "885eb480-369f-4825-9836-d9111257742d",
     "sdkVersion": "3",
     "enableMultiJS": true,
@@ -23,6 +27,55 @@
     "capabilities": [
       "configurable"
     ],
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "To reach Nightscout if it runs on your home network",
+        "required": false
+      }
+    ],
+    "plugin": {
+      "description": "Glucose, trend and a two-hour history, and insulin, carbs, loop and pump figures, from the Nightscout site set in Pebblescout. A value too old to be current is left out. For display only, not for dosing decisions or alarms.",
+      "script": "src/plugin/bundle.js",
+      "definesPermissions": [
+        {
+          "name": "ReadGlucose",
+          "label": "Read your glucose, insulin and loop data",
+          "kind": "read"
+        }
+      ],
+      "sources": [
+        {
+          "category": "glucose",
+          "items": ["reading"],
+          "properties": {
+            "name": ["shortText"],
+            "glucose": ["shortText", "longText", "numericValue"],
+            "delta": ["shortText", "numericValue"],
+            "trend": ["shortText", "longText", "icon", "image"],
+            "reading_time": ["timestamp", "shortText"],
+            "history": ["series.numericValue"]
+          },
+          "callerPermissions": ["ReadGlucose"],
+          "suggestedRefreshIntervalSec": 60
+        },
+        {
+          "category": "glucose",
+          "items": ["loop"],
+          "properties": {
+            "name": ["shortText"],
+            "iob": ["shortText", "numericValue"],
+            "cob": ["shortText", "numericValue"],
+            "eventual": ["shortText", "numericValue"],
+            "reservoir": ["shortText", "numericValue"],
+            "pump_battery": ["shortText", "numericValue"],
+            "last_loop": ["timestamp", "shortText"]
+          },
+          "callerPermissions": ["ReadGlucose"],
+          "suggestedRefreshIntervalSec": 60
+        }
+      ]
+    },
     "messageKeys": {
       "BG_MGDL": 0,
       "TREND": 1,
@@ -84,7 +137,9 @@
       "CARB_LIST": 57,
       "READING_LIST": 58,
       "CFG_ANIMATIONS": 59,
-      "REFRESH_ID": 60
+      "REFRESH_ID": 60,
+      "CFG_RANGE_LOW": 61,
+      "CFG_RANGE_HIGH": 62
     },
     "resources": {
       "media": []

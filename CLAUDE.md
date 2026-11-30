@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-PebblNS (branch `nightscout`) displays the current Nightscout glucose reading on a Pebble Time 2
+Pebblescout (formerly PebblNS; branch `nightscout`) displays the current Nightscout glucose reading on a Pebble Time 2
 (`emery`, 200x228). It is the Nightscout-only sibling of PebblAPS (branches `main` /
 `update-25-08`), with the same screen and the same wire keys but **no Android companion and no
 AndroidAPS dependency**.
@@ -17,7 +17,14 @@ Nightscout ──HTTPS──▶ PebbleKit JS (in the Pebble app) ──BT──�
   `main.c`; keep the two comparable where they don't have a reason to differ.
 - `watchapp/src/pkjs/` — the data source. `model.js` (pure, Node-testable), `nightscout.js`
   (XHR client), `index.js` (Clay, polling, send queue), `config.js` (Clay page).
-- `watchapp/test/` — Node tests for `model.js`, with hand-written fixtures.
+- `watchapp/src/plugin/` — a Pebble plugin (mobile app 2.0.0+) in the same PBW, offering readings to
+  other watchfaces. `readings.js` is pure; `plugin.js` is the handler.
+- `watchapp/test/` — Node tests for the model, fetch cycle, readings and bundled plugin, with
+  hand-written fixtures.
+- `README.md` is the short user page; details are in `docs/REFERENCE.md`.
+
+The name on the watch is `Pebblescout`; "Pebblescout (Nightscout standalone app)" is the full title,
+for search. The UUID is unchanged from PebblNS, and `PBLNS_DEMO` keeps its name.
 
 This is a display convenience, not a medical device. Behaviour that prevents an old reading from
 looking current (the `STALE` greying, the graph's gap handling, the prediction divider, `--` for
@@ -75,7 +82,9 @@ deliberate divergence and should be recorded on both branches. New here: 38 `STA
 Clay dictionary before sending, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on).
+`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
+`LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
 Everything numeric travels in **mg/dL**; the watch converts (`prv_use_mmol()`). Fractions are
 scaled to integers (`IOB_X100`, `RESERVOIR_X10`) because Pebble's `snprintf` has no floats.
@@ -105,6 +114,13 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 
 ## Things that break silently
 
+- **The full-screen glucose value** (graph off) is drawn from outlines, not a font: emery allows 512 bytes a
+  glyph, about 80 px. `tools/gen_big_digits.py` turns Barlow Condensed Bold into `src/c/big_digits.h`
+  (committed); `draw_big_text` fills it even-odd, row by row, at the size `big_text_size` finds, at most
+  25% taller than natural. Trend, change and age stay on one line under it. After any change, check
+  `6.2`, `12.3`, `22.2`, `112` and `400` in the emulator with rows on and off, and stale.
+- **Keep the settings page almost wordless**: at most three sentences on the whole of it, which a test
+  counts. Put explanation in `docs/REFERENCE.md`, not in Clay descriptions.
 - **Clay sends a select's value as a string.** `CFG_UNITS` arrives as `"2"`; `index.js` converts it
   and `tuple_to_int32` also parses `TUPLE_CSTRING`. Before that, the units override silently never
   applied (this bug is still present on the PebblAPS branches).
@@ -113,8 +129,6 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
   send the token to the watch.
 - **Clay display defaults are duplicated**: `defaultValue` in `config.js` and
   `prv_default_settings()` in `main.c`.
-- **Large readout font**: `FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM`, because
-  `FONT_KEY_ROBOTO_BOLD_SUBSET_49` is digit-only and renders `6.2` as `62`.
 - **Never log a request URL in the JS** — it carries the token as `?token=`.
 - **Settings change mid-fetch**: `startFetch()` in `index.js` cancels a fetch running against the old
   URL/token and replaces it; `s_agesRun` discards ages still on their way from it.
@@ -156,6 +170,38 @@ session). Treatments: `isSMB === true` or `type === "SMB"` → SMB. Details fiel
 `compactReason()` of its `reason` - ISF/CR/Dev/BGI copied as text, so **in the loop's own units**,
 not the watch's override. `TBR_END_EPOCH` is `pump.clock` + `TempBasalRemaining`, sent as an
 absolute end so the watch counts down honestly between messages.
+
+## Plugin shape
+
+`package.json`'s `plugin` block declares `glucose/reading` and `glucose/loop`; the Pebble app drops any
+property or shape not declared there (`plugin.test.js` checks they match). Plugins need manifest
+version 2, so **SDK 4.44+ and pebble-tool 5.1.0+**. Branches still on manifest 1 must be built with
+`pebble sdk activate 4.17`: 4.44 makes every build version 2, and an app updating to it loses the
+permissions it had.
+
+- **Withdraw, never serve, an old value.** Other faces have no STALE. `readings.js` omits a property
+  past `READING_MAX_AGE_SEC` / `LOOP_MAX_AGE_SEC`, which tests pin to `STALE_AFTER_SECONDS` and
+  `LOOP_WARN_MINUTES` in `main.c`. IOB and pump figures go by `iobEpoch` / `pumpEpoch`, not the loop
+  run. It is a safety property; `validUntilMs` is set but not relied on. No text may go stale by
+  itself ("3m ago").
+- **A picture is replaced, never withdrawn.** Pebble's own complication face keeps drawing the last bitmap
+  when one goes missing or a read fails, so whenever pictures are asked for and there is no current
+  trend, `arrow.js`'s dash is sent - including in place of an error (`unavailable()`).
+- **A hung request is never seen here**: with no timers the host ends it with an error. `markTrying()`
+  leaves a mark until a fetch finishes; the next request finds it and answers from the cache, under the
+  same age rules.
+- **One script, no `require`.** `tools/bundle_plugin.py`, called by `wscript` before the SDK checks the
+  manifest, wraps the modules into `src/plugin/bundle.js` (gitignored). Add new modules to its list.
+- **No XMLHttpRequest and no timers.** On Android the Pebble app replaces `setTimeout` and friends with
+  getters that throw, so even `typeof setTimeout` does: wrap any use in try. The emulator has timers, so
+  it cannot catch this; `plugin.test.js` locks them down the same way. `nightscout.Client` takes a transport;
+  `plugin.js` passes one over `fetch`.
+- **Started afresh per request**, so state lives in `localStorage`, which it shares with PKJS: it reads
+  `clay-settings` and keeps `plugin-cache-*`, marked with a hash of site and token. Each request
+  re-judges a cached answer's age.
+- **Never log, return or cache a URL, the token or an error object.**
+- The Nightscout domain is the user's own and cannot be declared, so the Pebble app asks at first use.
+  `reportFailure()` in `index.js` tells the watch when that is why a fetch failed.
 
 ## Watchapp shape
 

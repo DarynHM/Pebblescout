@@ -96,10 +96,12 @@ function world(opts) {
   var ctx = vm.createContext({
     Date: FakeDate, XMLHttpRequest: XHR, setTimeout: w.setTimeout, clearTimeout: w.clearTimeout,
     console: { log: function () {} },
-    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example' }); } },
+    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example', CFG_RANGE_LOW: w.low, CFG_RANGE_HIGH: w.high }); } },
     Pebble: {
       addEventListener: function (name, fn) { w.handlers[name] = fn; },
       openURL: function () {},
+      permissions: opts.permissions,
+      refreshSources: opts.refreshSources,
       sendAppMessage: function (dict, ok, fail) {
         w.sent.push({ at: w.now - T0, dict: dict, bg: dict.BG_MGDL, status: dict.STATUS_TEXT });
         ack(w, ok, fail, w.sent.length);
@@ -108,8 +110,8 @@ function world(opts) {
   });
   var cache = {};
   function load(name) {
-    if (name === '@rebble/clay') return function () { return { getSettings: function () { return {}; } }; };
-    if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60 };
+    if (name === '@rebble/clay') return function () { return { getSettings: function () { return w.claySettings || {}; } }; };
+    if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60, CFG_NS_URL: 39, CFG_NS_TOKEN: 40, CFG_UNITS: 30, CFG_RANGE_LOW: 61, CFG_RANGE_HIGH: 62 };
     if (name === './config') return [];
     var file = path.join(SRC, name + '.js');
     if (!cache[file]) {
@@ -313,4 +315,140 @@ test('changing the site mid-fetch discards the old server\'s answer', function (
   assert.ok(w.sent.length > 0);
   assert.equal(w.sent.filter(function (s) { return s.bg === 300; }).length, 0);
   assert.equal(w.last().bg, 100);
+});
+
+test('an HTTP error is reported as that, with no question of permission', function () {
+  var asked = [];
+  var w = world({
+    reply: function () { return { ms: 100, status: 500, body: {} }; },
+    permissions: { query: function (p) {
+      asked.push(p);
+      return { then: function (ok) { ok('prompt'); } };
+    } },
+  });
+  w.ready();
+  w.run(2000);
+  assert.equal(w.last().status, 'Nightscout error 500');
+  assert.deepEqual(asked, []);     // an HTTP answer means the site was reached
+});
+
+test('only a request that never got through asks about permission', function () {
+  var asked = [];
+  var state = 'prompt';
+  var w = world({
+    throwOn: function () { return true; },
+    permissions: { query: function (p) {
+      asked.push(p);
+      return { then: function (ok) { ok(state); } };
+    } },
+  });
+  w.ready();
+  w.run(2000);
+  assert.deepEqual(asked, ['Internet/ns.example']);
+  assert.equal(w.last().status, 'Allow site in Pebble app');
+  assert.ok(Buffer.byteLength(w.last().status) <= 31);   // the watch's buffer
+  state = 'granted';
+  w.run(61000);
+  assert.equal(w.last().status, 'Nightscout unreachable');
+});
+
+test('a permission answer that arrives after data is dropped', function () {
+  var answer = null;
+  var down = true;
+  var w = world({
+    throwOn: function () { return down; },
+    permissions: { query: function () { return { then: function (ok) { answer = ok; } }; } },
+  });
+  w.ready();
+  w.run(2000);
+  down = false;
+  w.run(61000);
+  assert.ok(w.last().bg);
+  var sent = w.sent.length;
+  answer('denied');
+  w.run(2000);
+  assert.equal(w.sent.length, sent);
+});
+
+test('which permission a site needs', function () {
+  var f = require('../src/pkjs/nightscout').permissionFor;
+  assert.equal(f('https://My-Site.example.com:8443/path'), 'Internet/my-site.example.com');
+  assert.equal(f('https://user:pw@ns.example'), 'Internet/ns.example');
+  ['http://192.168.1.5:1337', 'http://10.0.0.2', 'http://172.16.0.1', 'http://172.31.9.9', 'http://nas.local',
+   'http://localhost', 'http://100.64.0.1'].forEach(function (u) { assert.equal(f(u), 'LocalNetwork', u); });
+  ['http://172.32.0.1', 'http://11.0.0.1', 'https://10.example.com', 'https://local.example'].forEach(function (u) {
+    assert.ok(/^Internet\//.test(f(u)), u);
+  });
+  assert.equal(f(''), null);
+});
+
+test('a new range reaches the watch at once, as its ends and never as typed', function () {
+  var w = world();
+  w.ready();
+  w.run(5000);
+  assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [90, 162]);   // the site has none
+  var from = w.sent.length;
+  var first = true;
+  Object.defineProperty(w, 'low', { get: function () { var v = first ? undefined : '4.5'; first = false; return v; } });
+  w.claySettings = { 61: '4.5', 62: '', 30: '2', 39: 'https://ns.example', 40: 'secret' };
+  w.handlers.webviewclosed({ response: '{}' });
+  w.run(5000);
+  var settings = w.sent[from].dict;
+  assert.deepEqual(Object.keys(settings), ['30']);
+  assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [81, 162]);
+});
+
+// The settings page's own script, given Clay's interface.
+function settingsPage(values) {
+  var built = null;
+  var items = {};
+  Object.keys(values).forEach(function (key) {
+    var listeners = [];
+    items[key] = {
+      disabled: false,
+      get: function () { return values[key]; },
+      set: function (v) { values[key] = v; listeners.forEach(function (f) { f(); }); },
+      on: function (event, f) { assert.equal(event, 'change'); listeners.push(f); },
+      enable: function () { this.disabled = false; },
+      disable: function () { this.disabled = true; },
+    };
+  });
+  // As Clay does it: the function crosses as text, with nothing around it.
+  var fn = vm.runInNewContext('(' + require('../src/pkjs/clay-custom').toString() + ')');
+  fn.call({
+    EVENTS: { AFTER_BUILD: 'AFTER_BUILD' },
+    on: function (event, f) { assert.equal(event, 'AFTER_BUILD'); built = f; },
+    getItemByMessageKey: function (key) { return items[key]; },
+  });
+  built();
+  return items;
+}
+
+test('graph options are disabled while the graph is off, and keep their values', function () {
+  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS'];
+  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true };
+  var items = settingsPage(values);
+  function disabled() { return keys.map(function (k) { return items[k].disabled; }); }
+  assert.deepEqual(disabled(), [true, true, true]);
+  items.CFG_SHOW_GRAPH.set(true);
+  assert.deepEqual(disabled(), [false, false, false]);
+  items.CFG_SHOW_GRAPH.set(false);
+  assert.deepEqual(disabled(), [true, true, true]);
+  assert.equal(items.CFG_SHOW_TIME.disabled, false);
+  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true });
+  var config = fs.readFileSync(path.join(SRC, 'config.js'), 'utf8');
+  keys.concat('CFG_SHOW_GRAPH').forEach(function (k) { assert.ok(config.indexOf("'" + k + "'") > 0, k); });
+});
+
+test('the settings page has no more than three sentences on it', function () {
+  var text = [];
+  (function collect(items) {
+    items.forEach(function (item) {
+      if (item.type === 'text') text.push(item.defaultValue);
+      if (item.description) text.push(item.description);
+      if (item.items) collect(item.items);
+    });
+  })(require('../src/pkjs/config'));
+  var sentences = text.join(' ').split(/[.!?](?:\s|$)/).filter(function (x) { return x.trim(); });
+  assert.ok(sentences.length <= 3, sentences.length + ': ' + sentences.join(' | '));
 });
