@@ -114,6 +114,11 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 
 ## Things that break silently
 
+- **The full-screen glucose value** (graph off) is drawn from outlines, not a font: emery allows 512 bytes a
+  glyph, about 80 px. `tools/gen_big_digits.py` turns Barlow Condensed Bold into `src/c/big_digits.h`
+  (committed); `draw_big_text` fills it even-odd, row by row, at the size `big_text_size` finds, at most
+  25% taller than natural. Trend, change and age stay on one line under it. After any change, check
+  `6.2`, `12.3`, `22.2`, `112` and `400` in the emulator with rows on and off, and stale.
 - **Keep the settings page almost wordless**: at most three sentences on the whole of it, which a test
   counts. Put explanation in `docs/REFERENCE.md`, not in Clay descriptions.
 - **Clay sends a select's value as a string.** `CFG_UNITS` arrives as `"2"`; `index.js` converts it

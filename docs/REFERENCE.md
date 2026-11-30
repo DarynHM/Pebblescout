@@ -26,7 +26,7 @@ differ, so both can be installed side by side.
 | Show IOB, COB and basal | on | The second row. |
 | Show loop and profile | on | The third row. |
 | Show reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
-| Show graph | on | Off hides the graph and shows a much larger glucose value, and disables the next three. |
+| Show graph | on | Off makes the glucose value fill the screen, and disables the next three. |
 | Show insulin | on | The IOB strip under the graph. |
 | Show boluses | on | Bolus amounts on the graph and SMBs along its bottom. |
 | Show predictions | on | The loop's forecast; off gives the history the full width. |
@@ -36,7 +36,7 @@ differ, so both can be installed side by side.
 | Glucose colours | red / green / yellow | Below / in / above the target range. |
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
-reading and how fresh it is. Every row you hide hands its height to the graph.
+reading and how fresh it is. Every row you hide hands its height to the graph, or with the graph off, to the glucose value.
 
 The target range sets the colours and the graph's lines. Each end is the one typed in settings, else
 Nightscout's (`bgTargetBottom` / `bgTargetTop`), else 5.0 and 9.0 mmol/L. Either unit may be typed: below

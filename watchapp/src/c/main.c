@@ -10,6 +10,8 @@
 
 #include <pebble.h>
 
+#include "big_digits.h"
+
 // Anything older than this is not presented as a current reading.
 #define STALE_AFTER_SECONDS (15 * 60)
 
@@ -729,6 +731,103 @@ static int measure_w(const char *text, GFont font, int max_w) {
       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
 }
 
+// The glucose value as outlines, for the layout without a graph, where it is drawn
+// at whatever size fills the space. Characters other than digits and the decimal
+// point are skipped; format_value produces no others for a glucose.
+
+static const BigDigitGlyph *big_glyph(char c) {
+  if (c >= '0' && c <= '9') return &BIG_DIGIT_GLYPHS[c - '0'];
+  return c == '.' ? &BIG_DIGIT_GLYPHS[10] : NULL;
+}
+
+// Width of the ink in font units, side bearings trimmed. left is where it starts.
+static int big_text_width(const char *text, int *left) {
+  int pen = 0, start = 0, end = 0;
+  bool any = false;
+  for (; *text; text++) {
+    const BigDigitGlyph *g = big_glyph(*text);
+    if (!g) continue;
+    if (!any) start = g->left;
+    any = true;
+    end = pen + g->right;
+    pen += g->advance;
+  }
+  *left = start;
+  return end - start;
+}
+
+// The size, in pixels, at which text fills box without being squashed: as wide as
+// fits, and up to BIG_STRETCH_PCT taller than its natural shape.
+#define BIG_STRETCH_PCT 125
+
+static GSize big_text_size(const char *text, GSize box) {
+  int left;
+  const int units_w = big_text_width(text, &left);
+  const int units_h = BIG_DIGIT_TOP - BIG_DIGIT_BOTTOM;
+  if (units_w <= 0 || box.w <= 0 || box.h <= 0) return GSizeZero;
+  int w = box.w;
+  int h = w * units_h / units_w;         // natural height at full width
+  if (h > box.h) {
+    h = box.h;
+    w = h * units_w / units_h;
+  } else {
+    h = h * BIG_STRETCH_PCT / 100;
+    if (h > box.h) h = box.h;
+  }
+  return GSize(w, h);
+}
+
+// The most times one row can cross a glyph's outline.
+#define BIG_MAX_CROSSINGS 12
+
+static void draw_big_text(GContext *ctx, const char *text, GRect box, GColor colour) {
+  int left;
+  const int units_w = big_text_width(text, &left);
+  const int units_h = BIG_DIGIT_TOP - BIG_DIGIT_BOTTOM;
+  if (units_w <= 0 || box.size.w <= 0 || box.size.h <= 0) return;
+  graphics_context_set_fill_color(ctx, colour);
+
+  for (int row = 0; row < box.size.h; row++) {
+    // The middle of the row, in eighths of a font unit, so as never to land
+    // exactly on an outline's corner.
+    const int32_t y8 = BIG_DIGIT_TOP * 8 - ((2 * row + 1) * units_h * 4) / box.size.h;
+    const int32_t yc = (y8 & 7) ? y8 : y8 + 1;
+    int pen = -left;
+    for (const char *c = text; *c; c++) {
+      const BigDigitGlyph *g = big_glyph(*c);
+      if (!g) continue;
+
+      int32_t cross[BIG_MAX_CROSSINGS];
+      int n = 0;
+      for (int k = 0; k < g->contours; k++) {
+        const BigDigitContour *contour = &BIG_DIGIT_CONTOURS[g->first_contour + k];
+        const BigDigitPoint *pts = &BIG_DIGIT_POINTS[contour->first];
+        BigDigitPoint a = pts[contour->count - 1];
+        for (int i = 0; i < contour->count; i++) {
+          const BigDigitPoint b = pts[i];
+          if ((a.y * 8 < yc) != (b.y * 8 < yc) && n < BIG_MAX_CROSSINGS) {
+            int32_t x8 = a.x * 8 + (yc - a.y * 8) * (b.x - a.x) / (b.y - a.y);
+            // Kept in order as they are found.
+            int at = n++;
+            while (at > 0 && cross[at - 1] > x8) {
+              cross[at] = cross[at - 1];
+              at--;
+            }
+            cross[at] = x8;
+          }
+          a = b;
+        }
+      }
+      for (int i = 0; i + 1 < n; i += 2) {
+        const int x0 = box.origin.x + ((pen * 8 + cross[i]) * box.size.w + units_w * 4) / (units_w * 8);
+        const int x1 = box.origin.x + ((pen * 8 + cross[i + 1]) * box.size.w + units_w * 4) / (units_w * 8);
+        if (x1 > x0) graphics_fill_rect(ctx, GRect(x0, box.origin.y + row, x1 - x0, 1), 0, GCornerNone);
+      }
+      pen += g->advance;
+    }
+  }
+}
+
 static GColor colour_for_bg(int bg_mgdl) {
   if (bg_mgdl < s_snap.low_mgdl) return s_settings.colour_low;
   if (bg_mgdl > s_snap.high_mgdl) return s_settings.colour_high;
@@ -1229,6 +1328,15 @@ static void draw_hints(GContext *ctx, GRect bounds, bool left, bool right, bool 
   if (down) draw_chevron(ctx, GPoint(w / 2, bottom - 8), 0, 1, size, colour);
 }
 
+// On a new reading the arrow nudges once in the direction it points.
+static GPoint prv_nudged(GPoint centre) {
+  if (!tween_running(TW_PULSE) || s_snap.trend < 0 || s_snap.trend >= 10 ||
+      TREND_ANGLE_EIGHTHS[s_snap.trend] < 0) {
+    return centre;
+  }
+  return polar(centre, tween_bump(TW_PULSE, 5), TREND_ANGLE_EIGHTHS[s_snap.trend] * (TRIG_MAX_ANGLE / 8));
+}
+
 static void draw_main(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
 
@@ -1249,18 +1357,20 @@ static void draw_main(Layer *layer, GContext *ctx) {
   GFont f14 = fonts_get_system_font(FONT_KEY_GOTHIC_14);
   GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
   GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  // With the graph hidden there is room for a much larger readout. LECO_60 is
-  // the only system font above 42px that renders a decimal point - the obvious
-  // alternative, ROBOTO_BOLD_SUBSET_49, is digit-only and would silently show
-  // 6.2 mmol/L as "62".
-  GFont detail_font = big ? fonts_get_system_font(FONT_KEY_GOTHIC_24) : f18;
-  GFont detail_font_bold = big ? fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD) : f18b;
-  const int detail_h = big ? 28 : 22;
+  const int detail_h = 22;
 
-  // Everything below the clock strip is laid out top-down from `top`, and each
-  // hidden row hands its height to the graph (or, in the large layout, simply
-  // leaves space).
+  // A failing fetch always gets the footer, even with the pump line turned
+  // off: the screen is ageing and the reason must be visible.
+  const bool has_status = s_status_text[0] != '\0';
+  const bool show_footer = s_settings.show_pump || has_status;
+  const int footer_y = bounds.size.h - 22;
+
+  // With the graph, everything is laid out downwards from `top`, and each hidden
+  // row hands its height to the graph. Without it the rows sit at the bottom, and
+  // each hidden one hands its height to the glucose value.
   const int top = s_settings.show_time ? TIME_BAR_H : 0;
+  const int rows_h = (s_settings.show_treatment_row ? 22 : 0) + (s_settings.show_loop_row ? 22 : 0);
+  const int rows_top = (show_footer ? footer_y : bounds.size.h) - rows_h - (rows_h ? 2 : 0);
   if (s_settings.show_time) draw_time_bar(ctx, w);
 
   // --- Row 1: glucose, trend arrow, delta, age -----------------------------
@@ -1270,28 +1380,6 @@ static void draw_main(Layer *layer, GContext *ctx) {
 
   static char value_buf[12];
   format_value(value_buf, sizeof(value_buf), s_snap.bg_mgdl, mmol);
-
-  GFont value_font = big
-      ? fonts_get_system_font(FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM)
-      : fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
-  const int value_y = top + (big ? 4 : 0);
-  const int value_h = big ? 68 : 50;
-  GSize value_size = graphics_text_layout_get_content_size(
-      value_buf, value_font, GRect(0, 0, w, value_h + 4),
-      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
-
-  draw_text(ctx, value_buf, value_font, GRect(4, value_y, value_size.w + 6, value_h),
-            value_colour, GTextAlignmentLeft);
-
-  const int arrow_centre_x = 4 + value_size.w + (big ? 28 : 20);
-  GPoint arrow_centre = GPoint(arrow_centre_x, top + (big ? 40 : 24));
-  // On a new reading the arrow nudges once in the direction it points.
-  if (tween_running(TW_PULSE) && s_snap.trend >= 0 && s_snap.trend < 10 &&
-      TREND_ANGLE_EIGHTHS[s_snap.trend] >= 0) {
-    arrow_centre = polar(arrow_centre, tween_bump(TW_PULSE, 5),
-                         TREND_ANGLE_EIGHTHS[s_snap.trend] * (TRIG_MAX_ANGLE / 8));
-  }
-  draw_trend_arrow(ctx, arrow_centre, s_snap.trend, value_colour);
 
   static char age_buf[12];
   format_minutes(age_buf, sizeof(age_buf), age_seconds);
@@ -1320,70 +1408,104 @@ static void draw_main(Layer *layer, GContext *ctx) {
   // glucose value.
   GColor delta_colour = stale ? GColorDarkGray : GColorWhite;
 
-  // The delta belongs beside the reading, but the row is only 200px wide and
-  // "12.3" in mmol/L is far wider than "112", so the layout is derived from
-  // measured widths. Largest delta font that fits wins; the age is measured
-  // first and never squeezed, because it carries the staleness signal.
-  GFont delta_fonts[3] = {
-    fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
-    fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-    fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-  };
-  const int delta_font_h[3] = { 30, 26, 20 };
+  int y;
+  if (big) {
+    // One line under the value for what cannot be hidden: trend, change, and how
+    // old the reading is. The value takes everything between it and the clock,
+    // and the two are centred together in whatever is left over.
+    const int info_h = 34;
+    const GRect area = GRect(4, top + 4, w - 8, rows_top - info_h - top - 6);
+    const GSize size = big_text_size(value_buf, area.size);
+    const int value_x = area.origin.x + (area.size.w - size.w) / 2;
+    const int value_top = area.origin.y + (area.size.h - size.h) / 2;
+    draw_big_text(ctx, value_buf, GRect(value_x, value_top, size.w, size.h), value_colour);
 
-  GFont age_fonts[2] = { big ? detail_font_bold : f18b, f14 };
-  const int arrow_right = arrow_centre_x + 14;
+    const int info_y = value_top + size.h + (area.size.h - size.h) / 4;
+    draw_trend_arrow(ctx, prv_nudged(GPoint(24, info_y + 18)), s_snap.trend, value_colour);
+    draw_text(ctx, delta_buf, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
+              GRect(46, info_y, 74, 34), delta_colour, GTextAlignmentLeft);
+    draw_text(ctx, age_text, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+              GRect(w - 82, info_y + 3, 78, 30), age_colour, GTextAlignmentRight);
+    y = rows_top;
+  } else {
+    GFont value_font = fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
+    const int value_y = top;
+    const int value_h = 50;
+    GSize value_size = graphics_text_layout_get_content_size(
+        value_buf, value_font, GRect(0, 0, w, value_h + 4),
+        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
 
-  int delta_pick = -1;
-  int age_pick = 0;
-  int age_w = 0;
-  for (int a = 0; a < 2 && delta_pick < 0; a++) {
-    int candidate_age_w = measure_w(age_text, age_fonts[a], w);
-    for (int d = 0; d < 3; d++) {
-      int delta_w = measure_w(delta_buf, delta_fonts[d], w);
-      if (arrow_right + 4 + delta_w + 6 + candidate_age_w + 4 <= w) {
-        delta_pick = d;
-        age_pick = a;
-        age_w = candidate_age_w;
-        break;
+    draw_text(ctx, value_buf, value_font, GRect(4, value_y, value_size.w + 6, value_h),
+              value_colour, GTextAlignmentLeft);
+
+    const int arrow_centre_x = 4 + value_size.w + 20;
+    GPoint arrow_centre = GPoint(arrow_centre_x, top + 24);
+    arrow_centre = prv_nudged(arrow_centre);
+    draw_trend_arrow(ctx, arrow_centre, s_snap.trend, value_colour);
+
+    // The delta belongs beside the reading, but the row is only 200px wide and
+    // "12.3" in mmol/L is far wider than "112", so the layout is derived from
+    // measured widths. Largest delta font that fits wins; the age is measured
+    // first and never squeezed, because it carries the staleness signal.
+    GFont delta_fonts[3] = {
+      fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
+      fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+      fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+    };
+    const int delta_font_h[3] = { 30, 26, 20 };
+
+    GFont age_fonts[2] = { f18b, f14 };
+    const int arrow_right = arrow_centre_x + 14;
+
+    int delta_pick = -1;
+    int age_pick = 0;
+    int age_w = 0;
+    for (int a = 0; a < 2 && delta_pick < 0; a++) {
+      int candidate_age_w = measure_w(age_text, age_fonts[a], w);
+      for (int d = 0; d < 3; d++) {
+        int delta_w = measure_w(delta_buf, delta_fonts[d], w);
+        if (arrow_right + 4 + delta_w + 6 + candidate_age_w + 4 <= w) {
+          delta_pick = d;
+          age_pick = a;
+          age_w = candidate_age_w;
+          break;
+        }
       }
     }
-  }
 
-  if (delta_pick >= 0) {
-    draw_text(ctx, age_text, age_fonts[age_pick],
-              GRect(w - age_w - 6, top + (big ? 14 : 6), age_w + 2, detail_h),
-              age_colour, GTextAlignmentRight);
-    // Centred against the value so the two read as one line.
-    const int delta_x = arrow_right + 4;
-    draw_text(ctx, delta_buf, delta_fonts[delta_pick],
-              GRect(delta_x, value_y + (value_h - delta_font_h[delta_pick]) / 2,
-                    w - age_w - 10 - delta_x, delta_font_h[delta_pick] + 4),
-              delta_colour, GTextAlignmentLeft);
-  } else {
-    // Nothing fits inline - a wide mmol/L reading in the large layout, say.
-    // Fall back to the stacked right-hand column, which always fits, rather
-    // than clipping either value.
-    draw_text(ctx, age_text, age_fonts[0], GRect(w - 66, top + (big ? 14 : 6), 62, detail_h),
-              age_colour, GTextAlignmentRight);
-    draw_text(ctx, delta_buf, detail_font_bold, GRect(w - 66, top + (big ? 42 : 26), 62, detail_h),
-              delta_colour, GTextAlignmentRight);
-  }
+    if (delta_pick >= 0) {
+      draw_text(ctx, age_text, age_fonts[age_pick],
+                GRect(w - age_w - 6, top + 6, age_w + 2, detail_h),
+                age_colour, GTextAlignmentRight);
+      // Centred against the value so the two read as one line.
+      const int delta_x = arrow_right + 4;
+      draw_text(ctx, delta_buf, delta_fonts[delta_pick],
+                GRect(delta_x, value_y + (value_h - delta_font_h[delta_pick]) / 2,
+                      w - age_w - 10 - delta_x, delta_font_h[delta_pick] + 4),
+                delta_colour, GTextAlignmentLeft);
+    } else {
+      // Nothing fits inline. Fall back to the stacked right-hand column, which always fits, rather
+      // than clipping either value.
+      draw_text(ctx, age_text, age_fonts[0], GRect(w - 66, top + 6, 62, detail_h),
+                age_colour, GTextAlignmentRight);
+      draw_text(ctx, delta_buf, f18b, GRect(w - 66, top + 26, 62, detail_h),
+                delta_colour, GTextAlignmentRight);
+    }
 
-  int y = top + (big ? 84 : 50);
+    y = top + 50;
+  }
 
   // --- Row 2: IOB / COB / basal --------------------------------------------
   if (s_settings.show_treatment_row) {
     const int row2_y = y;
-    // The large layout puts basal on a line of its own.
-    y += big ? 64 : 22;
+    y += 22;
     static char iob_buf[16];
     if (s_snap.has_iob) {
       format_x100(iob_buf, sizeof(iob_buf), s_snap.iob_x100, "U");
     } else {
       snprintf(iob_buf, sizeof(iob_buf), "--U");
     }
-    draw_text(ctx, iob_buf, detail_font, GRect(4, row2_y, big ? 84 : 68, detail_h),
+    draw_text(ctx, iob_buf, f18, GRect(4, row2_y, 68, detail_h),
               GColorWhite, GTextAlignmentLeft);
 
     static char cob_buf[16];
@@ -1392,7 +1514,7 @@ static void draw_main(Layer *layer, GContext *ctx) {
     } else {
       snprintf(cob_buf, sizeof(cob_buf), "%dg", s_snap.cob_g);
     }
-    draw_text(ctx, cob_buf, detail_font, GRect(big ? 88 : 72, row2_y, 56, detail_h),
+    draw_text(ctx, cob_buf, f18, GRect(72, row2_y, 56, detail_h),
               GColorWhite, GTextAlignmentCenter);
 
     static char basal_buf[20];
@@ -1403,15 +1525,15 @@ static void draw_main(Layer *layer, GContext *ctx) {
     }
     // A running temp basal is highlighted: it is the thing most worth noticing
     // at a glance, since it means the loop is actively intervening.
-    draw_text(ctx, basal_buf, s_snap.tbr_active ? detail_font_bold : detail_font,
-              GRect(w - (big ? 104 : 84), row2_y + (big ? 32 : 0), big ? 100 : 80, detail_h),
+    draw_text(ctx, basal_buf, s_snap.tbr_active ? f18b : f18,
+              GRect(w - 84, row2_y, 80, detail_h),
               s_snap.tbr_active ? GColorCyan : GColorWhite, GTextAlignmentRight);
   }
 
   // --- Row 3: loop age, profile --------------------------------------------
   if (s_settings.show_loop_row) {
     const int row3_y = y;
-    y += big ? 28 : 22;
+    y += 22;
     static char loop_buf[24];
     GColor loop_colour = GColorDarkGray;
     if (s_snap.loop_epoch > 0) {
@@ -1432,22 +1554,16 @@ static void draw_main(Layer *layer, GContext *ctx) {
     } else {
       snprintf(loop_buf, sizeof(loop_buf), "No loop data");
     }
-    draw_text(ctx, loop_buf, detail_font, GRect(4, row3_y, big ? 120 : 96, detail_h),
+    draw_text(ctx, loop_buf, f18, GRect(4, row3_y, 96, detail_h),
               loop_colour, GTextAlignmentLeft);
 
     if (s_snap.profile_text[0] != '\0') {
-      draw_text(ctx, s_snap.profile_text, big ? f18 : f18,
-                GRect(w - 116, row3_y + (big ? 4 : 0), 112, 22),
+      draw_text(ctx, s_snap.profile_text, f18,
+                GRect(w - 116, row3_y, 112, 22),
                 s_snap.temp_profile ? GColorVividCerulean : GColorLightGray,
                 GTextAlignmentRight);
     }
   }
-
-  // A failing fetch always gets the footer, even with the pump line turned
-  // off: the screen is ageing and the reason must be visible.
-  const bool has_status = s_status_text[0] != '\0';
-  const bool show_footer = s_settings.show_pump || has_status;
-  const int footer_y = bounds.size.h - 22;
 
   // --- Graph ----------------------------------------------------------------
   if (s_settings.show_graph) {

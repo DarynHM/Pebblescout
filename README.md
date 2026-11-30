@@ -67,5 +67,7 @@ Your site address and token stay on your phone. They are never sent to the watch
 - [docs/REFERENCE.md](docs/REFERENCE.md): every setting, what each part of the display means,
   building, testing and the wire protocol.
 - [LICENSE](LICENSE)
+- The full-screen digits are from [Barlow](https://github.com/jpt/barlow), under the
+  [SIL Open Font License](watchapp/tools/fonts/OFL.txt).
 
 Pebblescout is an independent project and is not affiliated with Nightscout, AndroidAPS or Pebble.
