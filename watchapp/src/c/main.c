@@ -2079,10 +2079,18 @@ static void connection_handler(bool connected) {
 // reading that as 0 would silently pin the units setting to its default.
 static int32_t tuple_to_int32(const Tuple *tuple) {
   if (tuple->type == TUPLE_CSTRING) {
+    // Bounded by the tuple's own length rather than trusting a terminator,
+    // and capped well short of int32 overflow: these are small settings
+    // values, so anything longer is malformed.
     const char *c = tuple->value->cstring;
+    const uint16_t n = tuple->length;
+    uint16_t i = 0;
     int32_t sign = 1, value = 0;
-    if (*c == '-') { sign = -1; c++; }
-    while (*c >= '0' && *c <= '9') value = value * 10 + (*c++ - '0');
+    if (n > 0 && c[0] == '-') { sign = -1; i = 1; }
+    for (; i < n && c[i] >= '0' && c[i] <= '9'; i++) {
+      if (value > 99999999) break;
+      value = value * 10 + (c[i] - '0');
+    }
     return sign * value;
   }
   if (tuple->type == TUPLE_INT) {
