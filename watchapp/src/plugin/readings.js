@@ -1,4 +1,4 @@
-// What PebblNS offers other watchfaces, as plugin source envelopes. Pure: parsed
+// What Pebblescout offers other watchfaces, as plugin source envelopes. Pure: parsed
 // Nightscout data in, envelope out.
 //
 // A face draws these however it likes and will not mark an old value STALE the

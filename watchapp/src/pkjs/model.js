@@ -1,4 +1,4 @@
-// PebblNS data model: turns Nightscout API responses into the watch's wire
+// Pebblescout data model: turns Nightscout API responses into the watch's wire
 // format.
 //
 // Pure functions only - no Pebble, XHR or localStorage globals - so the whole

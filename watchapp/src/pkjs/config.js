@@ -1,4 +1,4 @@
-// Clay configuration page for PebblNS.
+// Clay configuration page for Pebblescout.
 //
 // The "color" component renders Pebble's own 64-colour picker, so the choices
 // are guaranteed to be colours the display can actually produce.
@@ -13,7 +13,7 @@
 module.exports = [
   {
     type: 'heading',
-    defaultValue: 'PebblNS',
+    defaultValue: 'Pebblescout (Nightscout standalone app)',
   },
   {
     type: 'text',

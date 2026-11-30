@@ -1,5 +1,5 @@
 #
-# PebblNS build configuration.
+# Pebblescout build configuration.
 #
 # Based on the standard Pebble wscript, with two local additions. The
 # PBLNS_DEMO define compiles in the emulator sample-data cycler; release
@@ -39,7 +39,7 @@ def build(ctx):
 
     demo = os.environ.get('PBLNS_DEMO') == '1'
     if demo:
-        ctx.msg('PebblNS demo mode', 'ENABLED (do not ship this build)', color='YELLOW')
+        ctx.msg('Pebblescout demo mode', 'ENABLED (do not ship this build)', color='YELLOW')
 
     build_worker = os.path.exists('worker_src')
     binaries = []

@@ -1,16 +1,20 @@
 {
-  "name": "pebblns",
-  "author": "PebblNS",
-  "version": "0.8.0",
+  "name": "pebblescout",
+  "author": "Pebblescout",
+  "description": "Pebblescout (Nightscout standalone app): Nightscout glucose and loop data on Pebble, with complications for other watchfaces",
+  "version": "0.9.0",
   "keywords": [
-    "pebble-app"
+    "pebble-app",
+    "nightscout",
+    "cgm",
+    "glucose"
   ],
   "private": true,
   "dependencies": {
     "@rebble/clay": "^1.0.10"
   },
   "pebble": {
-    "displayName": "PebblNS",
+    "displayName": "Pebblescout",
     "uuid": "885eb480-369f-4825-9836-d9111257742d",
     "sdkVersion": "3",
     "enableMultiJS": true,
@@ -31,7 +35,7 @@
       }
     ],
     "plugin": {
-      "description": "Glucose, trend and a two-hour history, and insulin, carbs, loop and pump figures, from the Nightscout site set in PebblNS. A value too old to be current is left out. For display only, not for dosing decisions or alarms.",
+      "description": "Glucose, trend and a two-hour history, and insulin, carbs, loop and pump figures, from the Nightscout site set in Pebblescout. A value too old to be current is left out. For display only, not for dosing decisions or alarms.",
       "script": "src/plugin/bundle.js",
       "definesPermissions": [
         {

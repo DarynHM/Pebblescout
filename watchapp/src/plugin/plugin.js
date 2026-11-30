@@ -1,4 +1,4 @@
-// PebblNS as a Pebble plugin: lets other watchfaces show its readings, whether or
+// Pebblescout as a Pebble plugin: lets other watchfaces show its readings, whether or
 // not the watchapp is open. Runs on the phone, started afresh for each request, so
 // nothing is kept in variables between them.
 //

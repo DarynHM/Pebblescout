@@ -1,4 +1,4 @@
-// PebblNS - Nightscout status display for Pebble Time 2 (emery, 200x228).
+// Pebblescout - Nightscout status display for Pebble Time 2 (emery, 200x228).
 //
 // All data arrives over AppMessage from this app's own PebbleKit JS, which
 // polls the Nightscout REST API on the phone. Everything on the wire is mg/dL;
@@ -1060,7 +1060,7 @@ static void draw_time_bar(GContext *ctx, int w) {
 
 static void draw_waiting(GContext *ctx, GRect bounds) {
   if (s_settings.show_time) draw_time_bar(ctx, bounds.size.w);
-  draw_text(ctx, "PebblNS", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+  draw_text(ctx, "Pebblescout", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
             GRect(0, bounds.size.h / 2 - 40, bounds.size.w, 32),
             GColorLightGray, GTextAlignmentCenter);
   // The JS says why nothing is arriving - no URL set, a rejected token - which

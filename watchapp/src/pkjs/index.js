@@ -1,4 +1,4 @@
-// PebblNS PebbleKit JS entry point.
+// Pebblescout PebbleKit JS entry point.
 //
 // This side is the whole data source: it polls Nightscout while the watchapp
 // is open, turns the responses into the watch's wire format (model.js) and
@@ -93,7 +93,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
     s_lastMessage = null;
     startFetch();  // replaces a fetch already running against the old server
   }
-  // Faces showing PebblNS's readings should not wait out their refresh interval
+  // Faces showing Pebblescout's readings should not wait out their refresh interval
   // for a new site or unit. The plugin's cache needs no clearing: it is marked
   // with the site it came from.
   if (typeof Pebble.refreshSources === 'function') {

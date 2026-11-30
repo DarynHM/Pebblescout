@@ -1,4 +1,4 @@
-// Nightscout REST client for PebblNS.
+// Nightscout REST client for Pebblescout.
 //
 // Read-only, API v1 only: v1 is what every Nightscout version still serves,
 // and a read-only access token passed as `?token=` is enough for every
