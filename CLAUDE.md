@@ -129,8 +129,6 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
   send the token to the watch.
 - **Clay display defaults are duplicated**: `defaultValue` in `config.js` and
   `prv_default_settings()` in `main.c`.
-- **Large readout font**: `FONT_KEY_LECO_60_BOLD_NUMBERS_AM_PM`, because
-  `FONT_KEY_ROBOTO_BOLD_SUBSET_49` is digit-only and renders `6.2` as `62`.
 - **Never log a request URL in the JS** — it carries the token as `?token=`.
 - **Settings change mid-fetch**: `startFetch()` in `index.js` cancels a fetch running against the old
   URL/token and replaces it; `s_agesRun` discards ages still on their way from it.
