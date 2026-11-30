@@ -439,3 +439,16 @@ test('graph options are disabled while the graph is off, and keep their values',
   var config = fs.readFileSync(path.join(SRC, 'config.js'), 'utf8');
   keys.concat('CFG_SHOW_GRAPH').forEach(function (k) { assert.ok(config.indexOf("'" + k + "'") > 0, k); });
 });
+
+test('the settings page has no more than three sentences on it', function () {
+  var text = [];
+  (function collect(items) {
+    items.forEach(function (item) {
+      if (item.type === 'text') text.push(item.defaultValue);
+      if (item.description) text.push(item.description);
+      if (item.items) collect(item.items);
+    });
+  })(require('../src/pkjs/config'));
+  var sentences = text.join(' ').split(/[.!?](?:\s|$)/).filter(function (x) { return x.trim(); });
+  assert.ok(sentences.length <= 3, sentences.length + ': ' + sentences.join(' | '));
+});

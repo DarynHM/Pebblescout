@@ -114,6 +114,8 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 
 ## Things that break silently
 
+- **Keep the settings page almost wordless**: at most three sentences on the whole of it, which a test
+  counts. Put explanation in `docs/REFERENCE.md`, not in Clay descriptions.
 - **Clay sends a select's value as a string.** `CFG_UNITS` arrives as `"2"`; `index.js` converts it
   and `tuple_to_int32` also parses `TUPLE_CSTRING`. Before that, the units override silently never
   applied (this bug is still present on the PebblAPS branches).
