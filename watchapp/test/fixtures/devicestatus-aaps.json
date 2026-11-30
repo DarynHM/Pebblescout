@@ -1,0 +1,51 @@
+[
+  {
+    "device": "openaps://samsung SM-G991B",
+    "created_at": "2026-11-22T12:00:30.000Z",
+    "openaps": {
+      "iob": { "iob": 1.91, "basaliob": 0.42, "activity": 0.012, "time": "2026-11-22T12:00:00.000Z" },
+      "suggested": {
+        "timestamp": "2026-11-22T12:00:00.000Z",
+        "bg": 112, "COB": 24, "eventualBG": 98, "targetBG": 100, "sensitivityRatio": 1.1,
+        "rate": 0.85, "duration": 30,
+        "reason": "COB: 24, Dev: -9, BGI: -1.2, ISF: 50, CR: 8, Target: 100, minPredBG 92; Eventual BG 98 < 100, temp 0.6 > 0.85U/hr",
+        "predBGs": {
+          "IOB": [112, 110, 108, 106, 104, 102, 100, 99, 98, 97, 96, 95, 94, 93, 92],
+          "UAM": [112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138, 140]
+        }
+      },
+      "enacted": {
+        "timestamp": "2026-11-22T12:00:05.000Z",
+        "bg": 112, "COB": 24, "rate": 0.85, "duration": 30, "recieved": true
+      }
+    },
+    "pump": {
+      "clock": "2026-11-22T12:00:00.000Z",
+      "battery": { "percent": 87 },
+      "reservoir": 143.0,
+      "extended": {
+        "Version": "3.3.0",
+        "ActiveProfile": "Default (90%)",
+        "BaseBasalRate": 0.6,
+        "TempBasalAbsoluteRate": 0.85,
+        "TempBasalRemaining": 28
+      }
+    }
+  },
+  {
+    "device": "openaps://samsung SM-G991B",
+    "created_at": "2026-11-22T11:55:30.000Z",
+    "openaps": {
+      "iob": { "iob": 2.10, "time": "2026-11-22T11:55:00.000Z" },
+      "suggested": { "timestamp": "2026-11-22T11:55:00.000Z", "bg": 115, "COB": 26 }
+    }
+  },
+  {
+    "device": "openaps://samsung SM-G991B",
+    "created_at": "2026-11-22T11:30:30.000Z",
+    "openaps": {
+      "iob": { "iob": -0.32, "time": "2026-11-22T11:30:00.000Z" },
+      "suggested": { "timestamp": "2026-11-22T11:30:00.000Z", "bg": 120, "COB": 0 }
+    }
+  }
+]

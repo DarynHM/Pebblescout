@@ -1,11 +1,11 @@
 #
-# PebblAPS build configuration.
+# PebblNS build configuration.
 #
 # Based on the standard Pebble wscript. The only local addition is the
-# PBLAPS_DEMO define, which compiles in the emulator sample-data cycler.
+# PBLNS_DEMO define, which compiles in the emulator sample-data cycler.
 # Release builds must be produced with the variable unset.
 #
-#   PBLAPS_DEMO=1 pebble build     # emulator build, demo data available
+#   PBLNS_DEMO=1 pebble build     # emulator build, demo data available
 #   pebble build                   # release build, demo code not compiled
 #
 import os
@@ -26,9 +26,9 @@ def configure(ctx):
 def build(ctx):
     ctx.load('pebble_sdk')
 
-    demo = os.environ.get('PBLAPS_DEMO') == '1'
+    demo = os.environ.get('PBLNS_DEMO') == '1'
     if demo:
-        ctx.msg('PebblAPS demo mode', 'ENABLED (do not ship this build)', color='YELLOW')
+        ctx.msg('PebblNS demo mode', 'ENABLED (do not ship this build)', color='YELLOW')
 
     build_worker = os.path.exists('worker_src')
     binaries = []
@@ -39,7 +39,7 @@ def build(ctx):
         ctx.set_group(ctx.env.PLATFORM_NAME)
 
         if demo:
-            ctx.env.append_value('DEFINES', 'PBLAPS_DEMO')
+            ctx.env.append_value('DEFINES', 'PBLNS_DEMO')
 
         app_elf = '{}/pebble-app.elf'.format(ctx.env.BUILD_DIR)
         ctx.pbl_build(source=ctx.path.ant_glob('src/c/**/*.c'),
@@ -57,9 +57,10 @@ def build(ctx):
 
     ctx.set_group('bundle')
 
-    # No PebbleKit JS in this app: all data arrives from the Android companion
-    # over AppMessage. Passing js_entry_file for a file that does not exist
-    # fails the bundle step, so only wire it up if src/pkjs is actually present.
+    # PebbleKit JS is this app's whole data source (it polls Nightscout). The
+    # guard is kept from the template: passing js_entry_file for a file that
+    # does not exist fails the bundle step. watchapp/test/ is outside src/ and
+    # never bundled.
     if os.path.exists('src/pkjs/index.js'):
         ctx.pbl_bundle(binaries=binaries,
                        js=ctx.path.ant_glob(['src/pkjs/**/*.js',

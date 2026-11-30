@@ -1,0 +1,316 @@
+// Tests for src/pkjs/index.js and nightscout.js together: polling, pull to
+// refresh, and recovery from anything that fails to answer. Runs the real
+// scripts against a fake clock, a fake XHR limited to 6 connections like a
+// WebView's, and a fake Pebble. No real data or network.
+
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('fs');
+var path = require('path');
+var vm = require('vm');
+
+var SRC = path.join(__dirname, '..', 'src', 'pkjs');
+var T0 = Date.parse('2026-11-30T12:00:00Z');
+var FIVE_MIN = 5 * 60 * 1000;
+
+// A reading that changes every five minutes: 100, 101, ...
+function bgNow(w) { return 100 + Math.floor((w.now - T0) / FIVE_MIN); }
+
+function bodyFor(url, w) {
+  if (/entries/.test(url)) {
+    return [{ type: 'sgv', sgv: bgNow(w), date: T0 + (bgNow(w) - 100) * FIVE_MIN, direction: 'Flat' }];
+  }
+  if (/Site%20Change/.test(url)) return [{ eventType: 'Site Change', created_at: '2026-11-29T12:00:00Z' }];
+  if (/\/status\.json/.test(url)) return { settings: { units: 'mmol' } };
+  return [];
+}
+
+// opts.reply(url, w) -> { ms, status, body }; opts.ack(w, ok, fail, n) answers
+// the nth sendAppMessage; opts.throwOn(url, w) makes send() throw.
+function world(opts) {
+  opts = opts || {};
+  var w = { now: T0, timers: [], nextId: 1, sent: [], urls: [], active: 0, waiting: [], handlers: {}, frozen: false };
+  var reply = opts.reply || function (url) { return { ms: 300, body: bodyFor(url, w) }; };
+  var ack = opts.ack || function (_w, ok) { w.setTimeout(ok, 100); };
+
+  w.setTimeout = function (fn, ms) {
+    var t = { id: w.nextId++, at: w.now + (ms || 0), fn: fn };
+    w.timers.push(t);
+    return t.id;
+  };
+  w.clearTimeout = function (id) { w.timers = w.timers.filter(function (t) { return t.id !== id; }); };
+  w.run = function (ms) {
+    var end = w.now + ms;
+    for (;;) {
+      w.timers.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+      if (!w.timers.length || w.timers[0].at > end) break;
+      var t = w.timers.shift();
+      w.now = Math.max(w.now, t.at);
+      t.fn();
+    }
+    w.now = end;
+  };
+
+  function FakeDate() { return new (Function.prototype.bind.apply(Date, [null].concat(arguments.length ? [].slice.call(arguments) : [w.now])))(); }
+  FakeDate.now = function () { return w.now; };
+  FakeDate.parse = Date.parse;
+  FakeDate.UTC = Date.UTC;
+
+  function pump() {
+    while (w.active < 6 && w.waiting.length) {
+      (function (x) {
+        if (x.aborted) return;
+        w.active++;
+        x.live = true;
+        var r = reply(x.url, w);
+        x.timer = w.setTimeout(function () {
+          x.live = false;
+          w.active--;
+          x.readyState = 4;
+          x.status = r.status || 200;
+          x.responseText = r.text !== undefined ? r.text : JSON.stringify(r.body);
+          pump();
+          x.onreadystatechange();
+        }, r.ms);
+      })(w.waiting.shift());
+    }
+  }
+  function XHR() {}
+  XHR.prototype.open = function (method, url) { this.url = url; };
+  XHR.prototype.setRequestHeader = function () {};
+  XHR.prototype.send = function () {
+    w.urls.push(this.url);
+    if (opts.throwOn && opts.throwOn(this.url, w)) throw new Error('could not start');
+    w.waiting.push(this);
+    pump();
+  };
+  XHR.prototype.abort = function () {
+    this.aborted = true;
+    if (!this.live) return;
+    this.live = false;
+    w.active--;
+    w.clearTimeout(this.timer);
+    pump();
+  };
+
+  var ctx = vm.createContext({
+    Date: FakeDate, XMLHttpRequest: XHR, setTimeout: w.setTimeout, clearTimeout: w.clearTimeout,
+    console: { log: function () {} },
+    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example' }); } },
+    Pebble: {
+      addEventListener: function (name, fn) { w.handlers[name] = fn; },
+      openURL: function () {},
+      sendAppMessage: function (dict, ok, fail) {
+        w.sent.push({ at: w.now - T0, dict: dict, bg: dict.BG_MGDL, status: dict.STATUS_TEXT });
+        ack(w, ok, fail, w.sent.length);
+      },
+    },
+  });
+  var cache = {};
+  function load(name) {
+    if (name === '@rebble/clay') return function () { return { getSettings: function () { return {}; } }; };
+    if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60 };
+    if (name === './config') return [];
+    var file = path.join(SRC, name + '.js');
+    if (!cache[file]) {
+      cache[file] = { exports: {} };
+      vm.runInContext('(function (module, exports, require) {' + fs.readFileSync(file, 'utf8') + '\n})', ctx)(
+        cache[file], cache[file].exports, load);
+    }
+    return cache[file].exports;
+  }
+  w.model = load('./model');
+  load('./index');
+  w.ready = function () { w.handlers.ready(); };
+  w.pull = function (id) { w.handlers.appmessage({ payload: { REQUEST: 2, REFRESH_ID: id } }); };
+  w.ask = function () { w.handlers.appmessage({ payload: { REQUEST: 1 } }); };
+  w.last = function () { return w.sent[w.sent.length - 1]; };
+  return w;
+}
+
+test('polls send each new reading', function () {
+  var w = world();
+  w.ready();
+  w.run(16 * 60 * 1000);
+  var seen = w.sent.map(function (s) { return s.bg; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+  assert.deepEqual(seen, [100, 101, 102, 103]);
+});
+
+test('a send whose callbacks never come does not stop later readings', function () {
+  var w = world({ ack: function (w, ok, fail, n) { if (n !== 3) w.setTimeout(ok, 100); } });
+  w.ready();
+  w.run(16 * 60 * 1000);
+  assert.equal(w.last().bg, 103);
+});
+
+test('a lost callback is recovered even when its timer is held back', function () {
+  var lost = true;
+  var w = world({ ack: function (w, ok) { if (!lost) w.setTimeout(ok, 100); } });
+  w.ready();
+  w.run(1000);
+  assert.equal(w.sent.length, 1);
+  w.timers = [];              // the WebView drops its timers
+  w.now += 10 * 60 * 1000;
+  lost = false;
+  w.pull(7);
+  w.run(5000);
+  assert.equal(w.last().bg, 102);
+  assert.equal(w.last().dict.REFRESH_ID, 7);
+});
+
+test('a callback that arrives after its timeout is ignored', function () {
+  var w = world({ ack: function (w, ok, fail, n) { w.setTimeout(ok, n === 1 ? 8500 : 100); } });
+  w.ready();
+  w.run(16 * 60 * 1000);
+  assert.equal(w.last().bg, 103);
+});
+
+test('a message refused three times is dropped, and the next still goes', function () {
+  var w = world({ ack: function (w, ok, fail) { w.setTimeout(w.now - T0 < 60000 ? fail : ok, 50); } });
+  w.ready();
+  w.run(6 * 60 * 1000);
+  assert.equal(w.last().bg, 101);
+});
+
+test('a request that throws as it starts does not stop polling', function () {
+  var thrown = false;
+  var w = world({ throwOn: function (url, w) {
+    if (thrown || w.now - T0 < 250000 || !/entries/.test(url)) return false;
+    thrown = true;
+    return true;
+  } });
+  w.ready();
+  w.run(16 * 60 * 1000);
+  assert.equal(thrown, true);
+  assert.equal(w.last().bg, 103);
+});
+
+test('an unreadable reply reports a problem and polling carries on', function () {
+  var w = world({ reply: function (url, w) {
+    if (/entries/.test(url) && w.now - T0 > 250000 && w.now - T0 < 320000) return { ms: 300, text: '<html>' };
+    return { ms: 300, body: bodyFor(url, w) };
+  } });
+  w.ready();
+  w.run(16 * 60 * 1000);
+  assert.ok(w.sent.some(function (s) { return s.status; }));
+  assert.equal(w.last().bg, 103);
+});
+
+test('a throw while building the message does not stop polling', function () {
+  var w = world();
+  var build = w.model.buildMessage;
+  var thrown = false;
+  w.model.buildMessage = function (parts) {
+    if (!thrown && w.now - T0 > 250000) {
+      thrown = true;
+      throw new Error('unexpected data');
+    }
+    return build(parts);
+  };
+  w.ready();
+  // The old code let the throw escape from a timer; that is the failure here,
+  // not a reason to stop the clock.
+  for (var i = 0; i < 16 * 60; i++) {
+    try { w.run(1000); } catch (e) { /* escaped */ }
+  }
+  assert.equal(thrown, true);
+  assert.equal(w.last().bg, 103);
+});
+
+test('a pull is answered with its id and a reading fetched after it', function () {
+  var w = world();
+  w.ready();
+  w.run(2 * FIVE_MIN + 100);   // a reading has just appeared, not yet polled
+  assert.equal(w.last().bg, 101);
+  w.pull(42);
+  w.run(2000);
+  assert.equal(w.last().bg, 102);
+  assert.equal(w.last().dict.REFRESH_ID, 42);
+});
+
+test('a pull during a fetch replaces it, so it cannot get the older reading', function () {
+  var w = world({ reply: function (url, w) { return { ms: 4000, body: bodyFor(url, w) }; } });
+  w.ready();
+  w.run(FIVE_MIN - 2000);
+  var before = w.sent.length;
+  w.ask();                    // starts a fetch that will read 100
+  w.run(3000);                // 101 exists from here
+  w.pull(5);
+  w.run(10000);
+  var answers = w.sent.slice(before).filter(function (s) { return s.dict.REFRESH_ID === 5; });
+  assert.ok(answers.length >= 1);
+  assert.deepEqual(answers.map(function (s) { return s.bg; }).filter(function (b) { return b !== 101; }), []);
+});
+
+test('the watch repeating a pull does not start more fetches', function () {
+  var w = world({ reply: function (url, w) { return { ms: 2000, body: bodyFor(url, w) }; } });
+  w.ready();
+  w.run(60000);
+  var entries = function () { return w.urls.filter(function (u) { return /entries/.test(u); }).length; };
+  var before = entries();
+  w.pull(9);
+  w.run(1500);
+  w.pull(9);                  // still fetching
+  w.run(4000);
+  w.pull(9);                  // answered, but the watch missed it
+  w.run(2000);
+  assert.equal(entries() - before, 1);
+  assert.equal(w.last().dict.REFRESH_ID, 9);
+});
+
+test('slow side requests do not hold the reading back', function () {
+  var w = world({ reply: function (url, w) { return { ms: /treatments/.test(url) ? 14000 : 300, body: bodyFor(url, w) }; } });
+  w.ready();
+  w.run(60000);
+  var from = w.sent.length;
+  var at = w.now - T0;
+  w.pull(3);
+  w.run(30000);
+  var first = w.sent.slice(from).filter(function (s) { return s.dict.REFRESH_ID === 3; })[0];
+  assert.ok(first.at - at <= 9000, 'answered after ' + (first.at - at) + ' ms');
+});
+
+test('Nightscout not answering is reported before the watch gives up at 25 s', function () {
+  var dead = false;
+  var w = world({ reply: function (url, w) { return { ms: dead ? 1e9 : 300, body: bodyFor(url, w) }; } });
+  w.ready();
+  w.run(60000);
+  dead = true;
+  var at = w.now - T0;
+  w.pull(8);
+  w.run(24000);
+  assert.ok(w.last().status);
+  assert.equal(w.last().dict.REFRESH_ID, 8);
+  assert.ok(w.last().at - at < 24000);
+  dead = false;
+  w.run(3 * 60 * 1000);
+  assert.ok(w.last().bg);     // and it recovers by itself
+});
+
+test('ages follow the first reading rather than delaying it', function () {
+  var w = world();
+  w.ready();
+  w.run(5000);
+  assert.equal('CAGE_EPOCH' in w.sent[0].dict, false);
+  assert.equal(w.last().dict.CAGE_EPOCH, Date.parse('2026-11-29T12:00:00Z') / 1000);
+  assert.equal(w.last().bg, 100);
+});
+
+test('changing the site mid-fetch discards the old server\'s answer', function () {
+  var w = world({ reply: function (url, w) {
+    return { ms: 3000, body: /old\.example/.test(url) && /entries/.test(url)
+      ? [{ type: 'sgv', sgv: 300, date: T0, direction: 'Flat' }] : bodyFor(url, w) };
+  } });
+  w.url = 'https://old.example';
+  w.ready();
+  w.run(1000);
+  // Clay saves while the page closes, so the new URL is seen part-way through.
+  var get = w.handlers.webviewclosed;
+  var first = true;
+  Object.defineProperty(w, 'url', { get: function () { var u = first ? 'https://old.example' : 'https://new.example'; first = false; return u; } });
+  get({ response: '{}' });
+  w.run(20000);
+  assert.ok(w.sent.length > 0);
+  assert.equal(w.sent.filter(function (s) { return s.bg === 300; }).length, 0);
+  assert.equal(w.last().bg, 100);
+});

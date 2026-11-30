@@ -1,0 +1,7 @@
+{
+  "status": "ok",
+  "settings": {
+    "units": "mmol",
+    "thresholds": { "bgHigh": 14, "bgTargetTop": 10, "bgTargetBottom": 3.9, "bgLow": 3 }
+  }
+}

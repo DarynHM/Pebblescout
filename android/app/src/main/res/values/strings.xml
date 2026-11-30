@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">PebblAPS</string>
-    <string name="subtitle">Relays AndroidAPS glucose readings to a Pebble watch. Not for dosing decisions.</string>
-    <string name="action_refresh">Refresh status</string>
-    <string name="action_resend">Resend last reading to watch</string>
-    <string name="action_launch">Open on watch and send</string>
-    <string name="action_battery">Battery optimisation settings</string>
-</resources>

@@ -1,7 +1,7 @@
 {
-  "name": "pebblaps",
-  "author": "PebblAPS",
-  "version": "0.1.0",
+  "name": "pebblns",
+  "author": "PebblNS",
+  "version": "0.6.1",
   "keywords": [
     "pebble-app"
   ],
@@ -10,8 +10,8 @@
     "@rebble/clay": "^1.0.10"
   },
   "pebble": {
-    "displayName": "PebblAPS",
-    "uuid": "fc44c4a5-3cb9-4269-a230-5a2aeaf9bb2f",
+    "displayName": "PebblNS",
+    "uuid": "885eb480-369f-4825-9836-d9111257742d",
     "sdkVersion": "3",
     "enableMultiJS": true,
     "targetPlatforms": [
@@ -60,17 +60,31 @@
       "CFG_COLOR_HIGH": 33,
       "IOB_HISTORY": 34,
       "CFG_SHOW_INSULIN": 35,
-      "BOLUS_HISTORY": 36
-    },
-    "companionApp": {
-      "android": {
-        "url": "https://github.com/coredevices/pebble-watchface-agent-skill",
-        "apps": [
-          {
-            "package": "com.pebblaps.companion"
-          }
-        ]
-      }
+      "BOLUS_HISTORY": 36,
+      "SMB_HISTORY": 37,
+      "STATUS_TEXT": 38,
+      "CFG_NS_URL": 39,
+      "CFG_NS_TOKEN": 40,
+      "CFG_SHOW_TIME": 41,
+      "CFG_SHOW_TREATMENT_ROW": 42,
+      "CFG_SHOW_LOOP_ROW": 43,
+      "CFG_SHOW_PUMP": 44,
+      "CFG_SHOW_BOLUSES": 45,
+      "CFG_SHOW_PREDICTIONS": 46,
+      "EVENTUAL_MGDL": 47,
+      "TARGET_MGDL": 48,
+      "SENS_X100": 49,
+      "TBR_END_EPOCH": 50,
+      "LOOP_REASON": 51,
+      "CAGE_EPOCH": 52,
+      "SAGE_EPOCH": 53,
+      "IAGE_EPOCH": 54,
+      "BAGE_EPOCH": 55,
+      "BOLUS_LIST": 56,
+      "CARB_LIST": 57,
+      "READING_LIST": 58,
+      "CFG_ANIMATIONS": 59,
+      "REFRESH_ID": 60
     },
     "resources": {
       "media": []
