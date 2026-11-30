@@ -181,7 +181,7 @@ test('short text is short enough for a small slot', function () {
   ];
   all.forEach(function (p) {
     for (var k in p) {
-      if (k !== 'name' && p[k].shortText) assert.ok(p[k].shortText.text.length <= 7, k + ': ' + p[k].shortText.text);
+      if (p[k].shortText) assert.ok(p[k].shortText.text.length <= 7, k + ': ' + p[k].shortText.text);
     }
   });
 });
