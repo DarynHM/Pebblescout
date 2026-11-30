@@ -53,8 +53,16 @@ function unitName(mmol) {
   return mmol ? 'mmol/L' : 'mg/dL';
 }
 
-function glucoseRange(mmol) {
+// The scale for a graph: wide enough for any reading.
+function graphRange(mmol) {
   return mmol ? { min: 2.2, max: 22.2 } : { min: 40, max: 400 };
+}
+
+// What a face's gauge runs between: the target range, so that empty is its low end
+// and full its high end. None when the range is not known.
+function gaugeRange(opts) {
+  if (!opts.range || opts.range.low === null) return null;
+  return { min: glucoseNumber(opts.range.low, opts.mmol), max: glucoseNumber(opts.range.high, opts.mmol) };
 }
 
 function deltaText(mgdl, mmol) {
@@ -111,7 +119,8 @@ function addPictures(p, trend, opts) {
 }
 
 // opts: nowSec; mmol, or null when the display unit is not known, in which case
-// no glucose is given rather than a number that might be in the other unit; and
+// no glucose is given rather than a number that might be in the other unit; range,
+// from model.resolveRange;
 // formatTime(epochSec) for the phone's own time zone and clock style; requested,
 // the properties asked for, if any were named; iconPixelSize, if pictures were.
 //
@@ -137,7 +146,7 @@ function readingEnvelope(entries, opts) {
     var mmol = opts.mmol;
     var unit = unitName(mmol);
     var text = glucoseText(entries.bgMgdl, mmol);
-    p.glucose = reading(glucoseNumber(entries.bgMgdl, mmol), unit, text, glucoseRange(mmol));
+    p.glucose = reading(glucoseNumber(entries.bgMgdl, mmol), unit, text, gaugeRange(opts));
     p.glucose.longText = { text: text + ' ' + unit };
     if (isNum(entries.delta)) {
       p.delta = reading(glucoseNumber(entries.delta, mmol), unit, deltaText(entries.delta, mmol));
@@ -145,7 +154,7 @@ function readingEnvelope(entries, opts) {
     var values = model.toBuckets(entries.points, opts.nowSec, function (mgdl) {
       return mgdl === null ? null : glucoseNumber(mgdl, mmol);
     });
-    var range = glucoseRange(mmol);
+    var range = graphRange(mmol);
     p.history = { series: {
       start: model.gridStart(opts.nowSec),
       stepSec: model.STEP_SEC,
@@ -179,7 +188,7 @@ function loopEnvelope(ds, opts) {
   if (isNum(ds.cobG) && current(ds.loopEpoch)) p.cob = reading(ds.cobG, 'g', ds.cobG + 'g');
   if (isNum(ds.eventualMgdl) && (opts.mmol === true || opts.mmol === false) && current(ds.loopEpoch)) {
     p.eventual = reading(glucoseNumber(ds.eventualMgdl, opts.mmol), unitName(opts.mmol),
-                         glucoseText(ds.eventualMgdl, opts.mmol), glucoseRange(opts.mmol));
+                         glucoseText(ds.eventualMgdl, opts.mmol), gaugeRange(opts));
   }
   if (isNum(ds.reservoirX10) && current(ds.pumpEpoch)) {
     // Rounded down, so it never reads as more insulin than is left.

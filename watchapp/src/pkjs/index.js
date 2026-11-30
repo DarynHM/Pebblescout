@@ -9,6 +9,7 @@
 
 var Clay = require('@rebble/clay');
 var clayConfig = require('./config');
+var clayCustom = require('./clay-custom');
 var messageKeys = require('message_keys');
 var model = require('./model');
 var nightscout = require('./nightscout');
@@ -16,7 +17,7 @@ var nightscout = require('./nightscout');
 // autoHandleEvents is off so the Nightscout URL and token can be kept out of
 // the AppMessage: Clay would otherwise send every messageKey to the watch,
 // leaving the token in watch flash for no reason.
-var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
+var clay = new Clay(clayConfig, clayCustom, { autoHandleEvents: false });
 
 var STATUS_REFRESH_MS = 30 * 60 * 1000;
 // Consumable ages move when someone logs a site or sensor change, which is
@@ -57,6 +58,7 @@ function nsConfig() {
   return {
     url: nightscout.normaliseBaseUrl(s.CFG_NS_URL),
     token: s.CFG_NS_TOKEN ? String(s.CFG_NS_TOKEN) : '',
+    range: { low: model.parseRangeValue(s.CFG_RANGE_LOW), high: model.parseRangeValue(s.CFG_RANGE_HIGH) },
   };
 }
 
@@ -76,6 +78,9 @@ Pebble.addEventListener('webviewclosed', function (e) {
   }
   delete dict[messageKeys.CFG_NS_URL];
   delete dict[messageKeys.CFG_NS_TOKEN];
+  // Used here: the watch is sent the range they work out to.
+  delete dict[messageKeys.CFG_RANGE_LOW];
+  delete dict[messageKeys.CFG_RANGE_HIGH];
   // Clay sends a select's value as a string ("0"), which the watch would read
   // as no integer at all, so the units override would never apply.
   var units = dict[messageKeys.CFG_UNITS];
@@ -92,6 +97,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
     s_agesBusyAt = 0;
     s_lastMessage = null;
     startFetch();  // replaces a fetch already running against the old server
+  } else if (after.range.low !== before.range.low || after.range.high !== before.range.high) {
+    startFetch();
   }
   // Faces showing Pebblescout's readings should not wait out their refresh interval
   // for a new site or unit. The plugin's cache needs no clearing: it is marked
@@ -297,6 +304,7 @@ function startFetch() {
     }
     var msg = model.buildMessage({
       status: s_status,
+      customRange: cfg.range,
       entries: entries,
       deviceStatus: ds,
       treatments: results.treatments ? model.parseTreatments(results.treatments, nowSec) : null,

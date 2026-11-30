@@ -407,3 +407,64 @@ test('buildUrl encodes the find query and appends the token', function () {
                                 { 'find[date][$gte]': 1, count: 2 });
   assert.equal(url, 'https://s.example/api/v1/entries/sgv.json?find%5Bdate%5D%5B%24gte%5D=1&count=2&token=ro-abc');
 });
+
+test('a typed range end: either unit, forgiving about format, strict about sense', function () {
+  var ok = { '5': 90, '5.0': 90, '5,5': 99, ' 9 ': 162, '9.': 162, '90': 90, '162': 162, '39.9': null, '40': 40, '400': 400,
+             '22.2': 400, '2.2': 40 };
+  for (var k in ok) assert.equal(model.parseRangeValue(k), ok[k], k);
+  ['', ' ', null, undefined, 'abc', '-5', '5.0.0', '1e2', '2', '401', '0', 'NaN', '5 - 9', {}].forEach(function (v) {
+    assert.equal(model.parseRangeValue(v), null, String(v));
+  });
+  assert.equal(model.parseRangeValue(7), 126);
+});
+
+test('the range: your own, else Nightscout\'s, else 5.0 to 9.0', function () {
+  var ns = { lowMgdl: 81, highMgdl: 135 };
+  var none = { lowMgdl: null, highMgdl: null };
+  function r(low, high, status) { return model.resolveRange({ low: low, high: high }, status); }
+  assert.deepEqual(r(null, null, ns), { low: 81, high: 135 });
+  assert.deepEqual(r(99, 153, ns), { low: 99, high: 153 });
+  assert.deepEqual(r(99, null, ns), { low: 99, high: 135 });
+  assert.deepEqual(r(null, 153, ns), { low: 81, high: 153 });
+  assert.deepEqual(r(null, null, none), { low: 90, high: 162 });
+  assert.deepEqual(r(null, null, { lowMgdl: 70, highMgdl: null }), { low: 70, high: 162 });
+  assert.deepEqual(r(99, null, none), { low: 99, high: 162 });
+  assert.deepEqual(model.resolveRange(undefined, ns), { low: 81, high: 135 });
+});
+
+test('a range the wrong way round is ignored, wherever it comes from', function () {
+  var ns = { lowMgdl: 81, highMgdl: 135 };
+  assert.deepEqual(model.resolveRange({ low: 162, high: 90 }, ns), { low: 81, high: 135 });
+  assert.deepEqual(model.resolveRange({ low: 90, high: 90 }, ns), { low: 81, high: 135 });
+  assert.deepEqual(model.resolveRange({ low: 180, high: null }, ns), { low: 81, high: 135 });
+  assert.deepEqual(model.resolveRange({ low: null, high: 70 }, ns), { low: 81, high: 135 });
+  assert.deepEqual(model.resolveRange(null, { lowMgdl: 180, highMgdl: 72 }), { low: 90, high: 162 });
+  assert.deepEqual(model.resolveRange(null, { lowMgdl: 200, highMgdl: null }), { low: 90, high: 162 });
+});
+
+test('before Nightscout has answered, only a whole range of your own is known', function () {
+  assert.deepEqual(model.resolveRange({ low: 99, high: 153 }, null), { low: 99, high: 153 });
+  [{ low: 99, high: null }, { low: null, high: null }, { low: 162, high: 90 }, null].forEach(function (c) {
+    assert.deepEqual(model.resolveRange(c, null), { low: null, high: null });
+  });
+});
+
+test('the watch is sent both ends of the range or neither', function () {
+  var entries = model.parseEntries([entry('2026-11-22T12:00:00Z', 112, 'Flat')], NOW);
+  function ends(range, status) {
+    var m = model.buildMessage({ entries: entries, customRange: range, status: status });
+    return [m.LOW_MGDL, m.HIGH_MGDL];
+  }
+  var ns = model.parseStatus(fixture('status-mmol.json'));
+  assert.deepEqual(ends({ low: 90, high: 144 }, ns), [90, 144]);
+  assert.deepEqual(ends(null, ns), [70, 180]);
+  assert.deepEqual(ends(null, model.parseStatus({ settings: { units: 'mmol' } })), [90, 162]);
+  assert.deepEqual(ends({ low: 90, high: null }, null), [undefined, undefined]);
+});
+
+test('the fallback range is the same on the watch', function () {
+  var main = fs.readFileSync(path.join(__dirname, '..', 'src', 'c', 'main.c'), 'utf8');
+  var init = main.substring(main.indexOf('static void init(void)'));
+  assert.equal(Number(/s_snap\.low_mgdl = (\d+);/.exec(init)[1]), model.DEFAULT_LOW_MGDL);
+  assert.equal(Number(/s_snap\.high_mgdl = (\d+);/.exec(init)[1]), model.DEFAULT_HIGH_MGDL);
+});

@@ -82,7 +82,9 @@ deliberate divergence and should be recorded on both branches. New here: 38 `STA
 Clay dictionary before sending, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on).
+`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
+`LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
 Everything numeric travels in **mg/dL**; the watch converts (`prv_use_mmol()`). Fractions are
 scaled to integers (`IOB_X100`, `RESERVOIR_X10`) because Pebble's `snprintf` has no floats.

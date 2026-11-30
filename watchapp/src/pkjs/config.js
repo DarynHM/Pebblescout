@@ -100,7 +100,8 @@ module.exports = [
         label: 'Show graph',
         description:
           'Turn off to hide the history and prediction graph and show a much ' +
-          'larger glucose value instead.',
+          'larger glucose value instead. The three options below are for the graph ' +
+          'only, so they are not available while it is off.',
         defaultValue: true,
       },
       {
@@ -155,12 +156,41 @@ module.exports = [
   {
     type: 'section',
     items: [
+      { type: 'heading', defaultValue: 'Target range' },
+      {
+        type: 'text',
+        defaultValue:
+          'Sets the colours, the lines on the graph, and the ends of the bar some ' +
+          'watchfaces draw under a glucose complication. In mmol/L or mg/dL. Leave ' +
+          'blank to use your Nightscout range, or 5.0 to 9.0 mmol/L if it has none.',
+      },
+      {
+        messageKey: 'CFG_RANGE_LOW',
+        type: 'input',
+        label: 'Low',
+        defaultValue: '',
+        attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
+      },
+      {
+        messageKey: 'CFG_RANGE_HIGH',
+        type: 'input',
+        label: 'High',
+        description: 'Ignored if it is not above the low.',
+        defaultValue: '',
+        attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
+      },
+    ],
+  },
+
+  {
+    type: 'section',
+    items: [
       { type: 'heading', defaultValue: 'Glucose colours' },
       {
         type: 'text',
         defaultValue:
-          'Applied to the glucose value and the graph dots. The thresholds ' +
-          'themselves are your Nightscout target range.',
+          'Applied to the glucose value and the graph dots, above and below the ' +
+          'target range.',
       },
       {
         messageKey: 'CFG_COLOR_LOW',

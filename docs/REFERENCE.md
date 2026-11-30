@@ -26,18 +26,21 @@ differ, so both can be installed side by side.
 | Show IOB, COB and basal | on | The second row. |
 | Show loop and profile | on | The third row. |
 | Show reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
-| Show graph | on | Off hides the graph and shows a much larger glucose value. |
+| Show graph | on | Off hides the graph and shows a much larger glucose value, and disables the next three. |
 | Show insulin | on | The IOB strip under the graph. |
 | Show boluses | on | Bolus amounts on the graph and SMBs along its bottom. |
 | Show predictions | on | The loop's forecast; off gives the history the full width. |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
 | Glucose units | Follow Nightscout | Uses the site's display units; mg/dL or mmol/L override it on the watch only. |
-| Glucose colours | red / green / yellow | Below / in / above your Nightscout target range. |
+| Target range: low, high | blank | Blank uses Nightscout's range, or 5.0 to 9.0 mmol/L if it has none. |
+| Glucose colours | red / green / yellow | Below / in / above the target range. |
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
 reading and how fresh it is. Every row you hide hands its height to the graph.
 
-The target range itself (`bgTargetBottom` / `bgTargetTop`) comes from your Nightscout settings.
+The target range sets the colours and the graph's lines. Each end is the one typed in settings, else
+Nightscout's (`bgTargetBottom` / `bgTargetTop`), else 5.0 and 9.0 mmol/L. Either unit may be typed: below
+40 is read as mmol/L. A range with its low at or above its high is ignored.
 
 ## What it reads
 
@@ -142,6 +145,7 @@ the `ReadGlucose` permission (kind `read`: apps that can send data off the phone
 - `name` is the label of the one reading asked for (`Glucose`, `Trend`, `IOB`...). When several are
   asked for at once it is left out, as one name would label them all the same.
 - Glucose values are left out if the display unit is not known, rather than guessed.
+- A gauge under `glucose` or `eventual` runs over the target range: empty at its low end, full at its high.
 - The plugin is asked about once a minute while a face is showing it, and fetches only when the next
   reading is due. If Nightscout cannot be reached, the last answer stands until it is too old.
 - The Pebble app asks before Pebblescout connects to your site. The domain is yours, so it cannot be
@@ -258,6 +262,7 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 39, 40 | `CFG_NS_URL`, `CFG_NS_TOKEN` | Phone-only; never sent to the watch. |
 | 41–46 | `CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`, `_PREDICTIONS` | Clay display toggles. |
 | 59 | `CFG_ANIMATIONS` | Clay toggle; 0 turns animations off. |
+| 61, 62 | `CFG_RANGE_LOW`, `CFG_RANGE_HIGH` | Phone-only, as typed; the watch is sent `LOW_MGDL` and `HIGH_MGDL`. |
 | 60 | `REFRESH_ID` | Watch → phone with `REQUEST` 2, echoed back: which pull a message answers. |
 | 47, 48 | `EVENTUAL_MGDL`, `TARGET_MGDL` | Details screen; mg/dL. |
 | 49 | `SENS_X100` | Autosens ratio × 100. |

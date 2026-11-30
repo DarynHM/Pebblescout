@@ -40,6 +40,7 @@ function settings() {
     token: s.CFG_NS_TOKEN ? String(s.CFG_NS_TOKEN) : '',
     // UnitsSetting in main.c: 0 follows the site.
     mmolOverride: units === 1 ? false : (units === 2 ? true : null),
+    range: { low: model.parseRangeValue(s.CFG_RANGE_LOW), high: model.parseRangeValue(s.CFG_RANGE_HIGH) },
   };
 }
 
@@ -134,10 +135,10 @@ function fetchJson(url, callback) {
   return function () { done = true; };
 }
 
-// The site's display unit: true for mmol/L, false for mg/dL, null if not known.
-// Configuration rather than a reading, so the last answer stands if this fails.
-function siteMmol(client, mark, nowMs, offline, callback) {
-  var held = cached('status', mark);
+// The site's display unit and target range, as model.parseStatus, or null if not
+// known. Configuration rather than readings, so the last answer stands if this fails.
+function siteStatus(client, mark, nowMs, offline, callback) {
+  var held = cached('site', mark);
   if (offline || !isDue(held, nowMs)) {
     callback(held ? held.value : null);
     return;
@@ -149,9 +150,9 @@ function siteMmol(client, mark, nowMs, offline, callback) {
       callback(held ? held.value : null);
       return;
     }
-    var mmol = model.parseStatus(data).mmol;
-    store('status', mark, mmol, nowMs, nowMs + STATUS_REFRESH_MS);
-    callback(mmol);
+    var status = model.parseStatus(data);
+    store('site', mark, status, nowMs, nowMs + STATUS_REFRESH_MS);
+    callback(status);
   });
 }
 
@@ -208,9 +209,9 @@ function formatTime(epoch) {
   return two(d.getHours()) + ':' + two(d.getMinutes());
 }
 
-function options(request, mmol) {
+function options(request, mmol, range) {
   return {
-    nowSec: Math.floor(Date.now() / 1000), mmol: mmol, formatTime: formatTime,
+    nowSec: Math.floor(Date.now() / 1000), mmol: mmol, range: range, formatTime: formatTime,
     requested: Array.isArray(request.properties) ? request.properties : null,
     iconPixelSize: request.iconPixelSize,
   };
@@ -220,7 +221,7 @@ function options(request, mmol) {
 // would go on showing its last arrow, so it is given the one that says "none".
 function unavailable(request, respond) {
   if (request.item === 'reading' && request.iconPixelSize) {
-    respond.data(readings.readingEnvelope(null, options(request, null)));
+    respond.data(readings.readingEnvelope(null, options(request, null, null)));
     return;
   }
   respond.error('PLUGIN_UNAVAILABLE');
@@ -243,7 +244,7 @@ function answer(request, respond) {
   clearTrying();
   var mark = siteMark(cfg);
   var client = new nightscout.Client(cfg.url, cfg.token, fetchJson);
-  var mmol = cfg.mmolOverride;
+  var status = null;
   var known = false;
   var value = null;
   var pending = 2;
@@ -256,7 +257,8 @@ function answer(request, respond) {
       return;
     }
     // Judged by the clock now, not when the request began.
-    respond.data(ITEMS[name].envelope(value, options(request, mmol)));
+    var mmol = cfg.mmolOverride !== null ? cfg.mmolOverride : (status ? status.mmol : null);
+    respond.data(ITEMS[name].envelope(value, options(request, mmol, model.resolveRange(cfg.range, status))));
   }
 
   load(name, client, mark, nowMs, offline, guarded(respond, function (ok, loaded) {
@@ -264,11 +266,11 @@ function answer(request, respond) {
     value = loaded;
     ready();
   }));
-  if (cfg.mmolOverride !== null) {
-    ready();
+  if (cfg.mmolOverride !== null && model.resolveRange(cfg.range, null).low !== null) {
+    ready();  // nothing of the site's is needed
   } else {
-    siteMmol(client, mark, nowMs, offline, guarded(respond, function (site) {
-      mmol = site;
+    siteStatus(client, mark, nowMs, offline, guarded(respond, function (site) {
+      status = site;
       ready();
     }));
   }

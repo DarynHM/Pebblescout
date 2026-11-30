@@ -96,7 +96,7 @@ function world(opts) {
   var ctx = vm.createContext({
     Date: FakeDate, XMLHttpRequest: XHR, setTimeout: w.setTimeout, clearTimeout: w.clearTimeout,
     console: { log: function () {} },
-    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example' }); } },
+    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example', CFG_RANGE_LOW: w.low, CFG_RANGE_HIGH: w.high }); } },
     Pebble: {
       addEventListener: function (name, fn) { w.handlers[name] = fn; },
       openURL: function () {},
@@ -110,8 +110,8 @@ function world(opts) {
   });
   var cache = {};
   function load(name) {
-    if (name === '@rebble/clay') return function () { return { getSettings: function () { return {}; } }; };
-    if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60 };
+    if (name === '@rebble/clay') return function () { return { getSettings: function () { return w.claySettings || {}; } }; };
+    if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60, CFG_NS_URL: 39, CFG_NS_TOKEN: 40, CFG_UNITS: 30, CFG_RANGE_LOW: 61, CFG_RANGE_HIGH: 62 };
     if (name === './config') return [];
     var file = path.join(SRC, name + '.js');
     if (!cache[file]) {
@@ -380,4 +380,62 @@ test('which permission a site needs', function () {
     assert.ok(/^Internet\//.test(f(u)), u);
   });
   assert.equal(f(''), null);
+});
+
+test('a new range reaches the watch at once, as its ends and never as typed', function () {
+  var w = world();
+  w.ready();
+  w.run(5000);
+  assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [90, 162]);   // the site has none
+  var from = w.sent.length;
+  var first = true;
+  Object.defineProperty(w, 'low', { get: function () { var v = first ? undefined : '4.5'; first = false; return v; } });
+  w.claySettings = { 61: '4.5', 62: '', 30: '2', 39: 'https://ns.example', 40: 'secret' };
+  w.handlers.webviewclosed({ response: '{}' });
+  w.run(5000);
+  var settings = w.sent[from].dict;
+  assert.deepEqual(Object.keys(settings), ['30']);
+  assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [81, 162]);
+});
+
+// The settings page's own script, given Clay's interface.
+function settingsPage(values) {
+  var built = null;
+  var items = {};
+  Object.keys(values).forEach(function (key) {
+    var listeners = [];
+    items[key] = {
+      disabled: false,
+      get: function () { return values[key]; },
+      set: function (v) { values[key] = v; listeners.forEach(function (f) { f(); }); },
+      on: function (event, f) { assert.equal(event, 'change'); listeners.push(f); },
+      enable: function () { this.disabled = false; },
+      disable: function () { this.disabled = true; },
+    };
+  });
+  // As Clay does it: the function crosses as text, with nothing around it.
+  var fn = vm.runInNewContext('(' + require('../src/pkjs/clay-custom').toString() + ')');
+  fn.call({
+    EVENTS: { AFTER_BUILD: 'AFTER_BUILD' },
+    on: function (event, f) { assert.equal(event, 'AFTER_BUILD'); built = f; },
+    getItemByMessageKey: function (key) { return items[key]; },
+  });
+  built();
+  return items;
+}
+
+test('graph options are disabled while the graph is off, and keep their values', function () {
+  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS'];
+  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true };
+  var items = settingsPage(values);
+  function disabled() { return keys.map(function (k) { return items[k].disabled; }); }
+  assert.deepEqual(disabled(), [true, true, true]);
+  items.CFG_SHOW_GRAPH.set(true);
+  assert.deepEqual(disabled(), [false, false, false]);
+  items.CFG_SHOW_GRAPH.set(false);
+  assert.deepEqual(disabled(), [true, true, true]);
+  assert.equal(items.CFG_SHOW_TIME.disabled, false);
+  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true });
+  var config = fs.readFileSync(path.join(SRC, 'config.js'), 'utf8');
+  keys.concat('CFG_SHOW_GRAPH').forEach(function (k) { assert.ok(config.indexOf("'" + k + "'") > 0, k); });
 });

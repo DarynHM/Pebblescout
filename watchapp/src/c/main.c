@@ -2904,9 +2904,10 @@ static void init(void) {
   prv_load_settings();
 
   s_snap.has_data = false;
-  // Sensible fallbacks so colouring is defined even if a message omits them.
-  s_snap.high_mgdl = 180;
-  s_snap.low_mgdl = 72;
+  // Fallbacks so colouring is defined even if a message omits them: 9.0 and 5.0
+  // mmol/L. Must match DEFAULT_HIGH_MGDL / DEFAULT_LOW_MGDL in model.js.
+  s_snap.high_mgdl = 162;
+  s_snap.low_mgdl = 90;
   s_snap.cob_g = -1;
   s_snap.basal_x100 = -1;
   s_snap.pump_battery = -1;

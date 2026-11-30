@@ -67,7 +67,7 @@ function phone(opts) {
     if (p.status !== 200) return Promise.resolve(response(p.status, {}));
     if (/entries/.test(url)) return Promise.resolve(response(200, p.entries));
     if (/devicestatus/.test(url)) return Promise.resolve(response(200, p.devicestatus));
-    return Promise.resolve(response(200, p.units ? { settings: { units: p.units } } : {}));
+    return Promise.resolve(response(200, p.units ? { settings: { units: p.units, thresholds: p.thresholds } } : {}));
   }
 
   function FakeDate(v) { return new Date(arguments.length ? v : p.now); }
@@ -139,11 +139,12 @@ test('loop: figures from the newest upload', function () {
   });
 });
 
-test('the units override wins and needs no status request', function () {
-  var ph = phone({ settings: { CFG_NS_URL: HOST, CFG_UNITS: '1' } });
+test('the units override wins, and with a range of your own needs no status request', function () {
+  var ph = phone({ settings: { CFG_NS_URL: HOST, CFG_UNITS: '1', CFG_RANGE_LOW: '5', CFG_RANGE_HIGH: '9' } });
   return ph.props('reading').then(function (p) {
     assert.equal(p.glucose.shortText.text, '112');
     assert.equal(ph.fetched(/\/status\.json/), 0);
+    assert.equal(p.glucose.numericValue.min, 90);
     ph.settings({ CFG_NS_URL: HOST, CFG_UNITS: '2' });
     return ph.props('reading');
   }).then(function (p) { assert.equal(p.glucose.shortText.text, '6.2'); });
@@ -444,4 +445,24 @@ test('a hung Nightscout cannot keep an old reading on a face', function () {
     ph.later(60);
     return ph.props('reading');
   }).then(function (p) { assert.equal('glucose' in p, false); });
+});
+
+test('the gauge follows your range, else the site\'s, else the default', function () {
+  function gauge(settings, thresholds) {
+    var ph = phone({ settings: Object.assign({ CFG_NS_URL: HOST, CFG_UNITS: '0' }, settings) });
+    ph.thresholds = thresholds;
+    return ph.props('reading').then(function (p) {
+      return [p.glucose.numericValue.min, p.glucose.numericValue.max];
+    });
+  }
+  return gauge({}, { bgTargetBottom: 81, bgTargetTop: 135 }).then(function (g) {
+    assert.deepEqual(g, [4.5, 7.5]);
+    return gauge({ CFG_RANGE_LOW: '4,0' }, { bgTargetBottom: 81, bgTargetTop: 135 });
+  }).then(function (g) {
+    assert.deepEqual(g, [4, 7.5]);
+    return gauge({ CFG_RANGE_LOW: '', CFG_RANGE_HIGH: '' }, undefined);
+  }).then(function (g) {
+    assert.deepEqual(g, [5, 9]);
+    return gauge({ CFG_RANGE_LOW: '9', CFG_RANGE_HIGH: '5' }, undefined);
+  }).then(function (g) { assert.deepEqual(g, [5, 9]); });
 });

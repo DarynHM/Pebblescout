@@ -13,7 +13,7 @@ var NOW = Math.floor(Date.parse('2026-11-22T12:02:00Z') / 1000);
 var FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'devicestatus-aaps.json'), 'utf8'));
 
 function opts(over) {
-  var o = { nowSec: NOW, mmol: false, formatTime: function (t) { return new Date(t * 1000).toISOString().substring(11, 16); } };
+  var o = { nowSec: NOW, mmol: false, range: { low: 90, high: 162 }, formatTime: function (t) { return new Date(t * 1000).toISOString().substring(11, 16); } };
   for (var k in over || {}) o[k] = over[k];
   return o;
 }
@@ -43,7 +43,7 @@ function status(over) {
 test('a current reading, in mg/dL', function () {
   var r = read([entry(120, 112, 'FortyFiveUp'), entry(420, 108)]);
   assert.deepEqual(r.p.glucose, {
-    numericValue: { value: 112, unit: 'mg/dL', min: 40, max: 400 },
+    numericValue: { value: 112, unit: 'mg/dL', min: 90, max: 162 },
     shortText: { text: '112' },
     longText: { text: '112 mg/dL' },
   });
@@ -56,7 +56,7 @@ test('a current reading, in mg/dL', function () {
 test('the same reading in mmol/L', function () {
   var r = read([entry(120, 112), entry(420, 116)], { mmol: true });
   assert.equal(r.p.glucose.shortText.text, '6.2');
-  assert.deepEqual(r.p.glucose.numericValue, { value: 6.2, unit: 'mmol/L', min: 2.2, max: 22.2 });
+  assert.deepEqual(r.p.glucose.numericValue, { value: 6.2, unit: 'mmol/L', min: 5, max: 9 });
   assert.equal(r.p.delta.shortText.text, '-0.2');
   assert.equal(r.p.delta.numericValue.value, -0.2);
 });
@@ -230,4 +230,17 @@ test('with no current trend, pictures become the dash rather than nothing', func
   assert.deepEqual(trend([]), none);                                            // nothing
   assert.deepEqual(trend([entry(60, 112, 'NOT COMPUTABLE')]), none);            // not known
   assert.notDeepEqual(trend([entry(900, 112, 'SingleUp')]).icon, none.icon);    // still current
+});
+
+test('a gauge runs over the target range, and there is none without one', function () {
+  var ds = status({ eventualMgdl: 98, loopEpoch: NOW });
+  var range = { low: 81, high: 135 };
+  assert.equal(read([entry(60, 112)], { range: range }).p.glucose.numericValue.min, 81);
+  assert.equal(loop(ds, { range: range, mmol: true }).p.eventual.numericValue.max, 7.5);
+  [null, { low: null, high: null }].forEach(function (r) {
+    assert.deepEqual(read([entry(60, 112)], { range: r }).p.glucose.numericValue, { value: 112, unit: 'mg/dL' });
+    assert.deepEqual(loop(ds, { range: r }).p.eventual.numericValue, { value: 98, unit: 'mg/dL' });
+  });
+  // The graph's scale is not the gauge's: readings outside the range still fit on it.
+  assert.equal(read([entry(60, 112)], { range: range }).p.history.series.numericValue.max, 400);
 });
