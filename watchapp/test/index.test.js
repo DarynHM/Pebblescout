@@ -100,6 +100,8 @@ function world(opts) {
     Pebble: {
       addEventListener: function (name, fn) { w.handlers[name] = fn; },
       openURL: function () {},
+      permissions: opts.permissions,
+      refreshSources: opts.refreshSources,
       sendAppMessage: function (dict, ok, fail) {
         w.sent.push({ at: w.now - T0, dict: dict, bg: dict.BG_MGDL, status: dict.STATUS_TEXT });
         ack(w, ok, fail, w.sent.length);
@@ -313,4 +315,69 @@ test('changing the site mid-fetch discards the old server\'s answer', function (
   assert.ok(w.sent.length > 0);
   assert.equal(w.sent.filter(function (s) { return s.bg === 300; }).length, 0);
   assert.equal(w.last().bg, 100);
+});
+
+test('an HTTP error is reported as that, with no question of permission', function () {
+  var asked = [];
+  var w = world({
+    reply: function () { return { ms: 100, status: 500, body: {} }; },
+    permissions: { query: function (p) {
+      asked.push(p);
+      return { then: function (ok) { ok('prompt'); } };
+    } },
+  });
+  w.ready();
+  w.run(2000);
+  assert.equal(w.last().status, 'Nightscout error 500');
+  assert.deepEqual(asked, []);     // an HTTP answer means the site was reached
+});
+
+test('only a request that never got through asks about permission', function () {
+  var asked = [];
+  var state = 'prompt';
+  var w = world({
+    throwOn: function () { return true; },
+    permissions: { query: function (p) {
+      asked.push(p);
+      return { then: function (ok) { ok(state); } };
+    } },
+  });
+  w.ready();
+  w.run(2000);
+  assert.deepEqual(asked, ['Internet/ns.example']);
+  assert.equal(w.last().status, 'Allow site in Pebble app');
+  assert.ok(Buffer.byteLength(w.last().status) <= 31);   // the watch's buffer
+  state = 'granted';
+  w.run(61000);
+  assert.equal(w.last().status, 'Nightscout unreachable');
+});
+
+test('a permission answer that arrives after data is dropped', function () {
+  var answer = null;
+  var down = true;
+  var w = world({
+    throwOn: function () { return down; },
+    permissions: { query: function () { return { then: function (ok) { answer = ok; } }; } },
+  });
+  w.ready();
+  w.run(2000);
+  down = false;
+  w.run(61000);
+  assert.ok(w.last().bg);
+  var sent = w.sent.length;
+  answer('denied');
+  w.run(2000);
+  assert.equal(w.sent.length, sent);
+});
+
+test('which permission a site needs', function () {
+  var f = require('../src/pkjs/nightscout').permissionFor;
+  assert.equal(f('https://My-Site.example.com:8443/path'), 'Internet/my-site.example.com');
+  assert.equal(f('https://user:pw@ns.example'), 'Internet/ns.example');
+  ['http://192.168.1.5:1337', 'http://10.0.0.2', 'http://172.16.0.1', 'http://172.31.9.9', 'http://nas.local',
+   'http://localhost', 'http://100.64.0.1'].forEach(function (u) { assert.equal(f(u), 'LocalNetwork', u); });
+  ['http://172.32.0.1', 'http://11.0.0.1', 'https://10.example.com', 'https://local.example'].forEach(function (u) {
+    assert.ok(/^Internet\//.test(f(u)), u);
+  });
+  assert.equal(f(''), null);
 });

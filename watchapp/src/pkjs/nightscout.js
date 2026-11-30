@@ -100,13 +100,16 @@ function getJson(url, callback) {
   };
 }
 
-function Client(baseUrl, token) {
+// transport is getJson unless given: a plugin has no XMLHttpRequest and passes
+// its own, with the same contract.
+function Client(baseUrl, token, transport) {
+  this.transport = transport || getJson;
   this.base = normaliseBaseUrl(baseUrl);
   this.token = token ? String(token).replace(/^\s+|\s+$/g, '') : '';
 }
 
 Client.prototype.get = function (path, query, callback) {
-  return getJson(buildUrl(this.base, this.token, path, query), callback);
+  return this.transport(buildUrl(this.base, this.token, path, query), callback);
 };
 
 Client.prototype.status = function (callback) {
@@ -164,8 +167,23 @@ Client.prototype.recentCarbs = function (nowSec, callback) {
   }, callback);
 };
 
+// The permission the Pebble app needs to reach a site, as Pebble.permissions.query
+// takes it: hosts on the local network have one of their own.
+function permissionFor(baseUrl) {
+  var m = /^https?:\/\/(?:[^\/@]*@)?(\[[^\]]*\]|[^\/:?#]+)/i.exec(baseUrl || '');
+  if (!m) return null;
+  var host = m[1].toLowerCase();
+  var local = /^(localhost|.*\.(localhost|local|home\.arpa|internal))$/.test(host) ||
+      /^(10|127)\.\d+\.\d+\.\d+$/.test(host) ||
+      /^(192\.168|169\.254)\.\d+\.\d+$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(host);
+  return local ? 'LocalNetwork' : 'Internet/' + host;
+}
+
 module.exports = {
   Client: Client,
+  permissionFor: permissionFor,
   normaliseBaseUrl: normaliseBaseUrl,
   buildUrl: buildUrl,
 };

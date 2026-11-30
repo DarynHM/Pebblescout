@@ -93,6 +93,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
     s_lastMessage = null;
     startFetch();  // replaces a fetch already running against the old server
   }
+  // Faces showing PebblNS's readings should not wait out their refresh interval
+  // for a new site or unit. The plugin's cache needs no clearing: it is marked
+  // with the site it came from.
+  if (typeof Pebble.refreshSources === 'function') {
+    try { Pebble.refreshSources(['glucose/reading', 'glucose/loop']); } catch (err2) { /* optional */ }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -180,6 +186,23 @@ function sendStatus(text) {
 // ---------------------------------------------------------------------------
 // Fetch cycle
 // ---------------------------------------------------------------------------
+
+var s_failures = 0;  // moves on with every fetch outcome, so a late answer is dropped
+
+// Reports a failed fetch. A site the user has not allowed fails exactly like a
+// dead network, so where the Pebble app can say which, the watch is told.
+function reportFailure(code) {
+  var mine = ++s_failures;
+  sendStatus(model.statusForHttp(code));
+  if (code || !Pebble.permissions) return;
+  var permission = nightscout.permissionFor(nsConfig().url);
+  if (!permission) return;
+  try {
+    Pebble.permissions.query(permission).then(function (state) {
+      if (state !== 'granted' && mine === s_failures) sendStatus('Allow site in Pebble app');
+    }, function () { /* the generic status stands */ });
+  } catch (e) { /* likewise */ }
+}
 
 var s_status = null;       // parsed status.json, cached
 var s_statusAt = 0;
@@ -286,6 +309,7 @@ function startFetch() {
   }
 
   function send(msg) {
+    s_failures++;
     s_lastMessage = msg;
     s_lastSentAt = Date.now();
     enqueue(msg, true);
@@ -326,7 +350,7 @@ function startFetch() {
     if (!results.entries) {
       var code = errors.entries ? errors.entries.status : 0;
       console.log('entries failed: ' + code);
-      sendStatus(model.statusForHttp(code));
+      reportFailure(code);
       return;
     }
 

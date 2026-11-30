@@ -64,6 +64,8 @@ dkms.conf
 
 # Pebble build output
 /watchapp/build/
+/watchapp/src/plugin/bundle.js
+__pycache__/
 
 # Android build output and local machine paths
 /android/.gradle/

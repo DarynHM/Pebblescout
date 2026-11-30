@@ -1,7 +1,7 @@
 {
   "name": "pebblns",
   "author": "PebblNS",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "keywords": [
     "pebble-app"
   ],
@@ -30,6 +30,48 @@
         "required": false
       }
     ],
+    "plugin": {
+      "description": "Glucose, trend and a two-hour history, and insulin, carbs, loop and pump figures, from the Nightscout site set in PebblNS. A value too old to be current is left out. For display only, not for dosing decisions or alarms.",
+      "script": "src/plugin/bundle.js",
+      "definesPermissions": [
+        {
+          "name": "ReadGlucose",
+          "label": "Read your glucose, insulin and loop data",
+          "kind": "read"
+        }
+      ],
+      "sources": [
+        {
+          "category": "glucose",
+          "items": ["reading"],
+          "properties": {
+            "name": ["shortText"],
+            "glucose": ["shortText", "longText", "numericValue"],
+            "delta": ["shortText", "numericValue"],
+            "trend": ["shortText", "longText"],
+            "reading_time": ["timestamp", "shortText"],
+            "history": ["series.numericValue"]
+          },
+          "callerPermissions": ["ReadGlucose"],
+          "suggestedRefreshIntervalSec": 60
+        },
+        {
+          "category": "glucose",
+          "items": ["loop"],
+          "properties": {
+            "name": ["shortText"],
+            "iob": ["shortText", "numericValue"],
+            "cob": ["shortText", "numericValue"],
+            "eventual": ["shortText", "numericValue"],
+            "reservoir": ["shortText", "numericValue"],
+            "pump_battery": ["shortText", "numericValue"],
+            "last_loop": ["timestamp", "shortText"]
+          },
+          "callerPermissions": ["ReadGlucose"],
+          "suggestedRefreshIntervalSec": 60
+        }
+      ]
+    },
     "messageKeys": {
       "BG_MGDL": 0,
       "TREND": 1,

@@ -1,18 +1,27 @@
 #
 # PebblNS build configuration.
 #
-# Based on the standard Pebble wscript. The only local addition is the
-# PBLNS_DEMO define, which compiles in the emulator sample-data cycler.
-# Release builds must be produced with the variable unset.
+# Based on the standard Pebble wscript, with two local additions. The
+# PBLNS_DEMO define compiles in the emulator sample-data cycler; release
+# builds must be produced with the variable unset. And the plugin's modules are
+# bundled into the single script a plugin may have.
 #
 #   PBLNS_DEMO=1 pebble build     # emulator build, demo data available
 #   pebble build                   # release build, demo code not compiled
 #
 import os
 import os.path
+import sys
 
 top = '.'
 out = 'build'
+
+
+def bundle_plugin(ctx):
+    # Before the SDK loads: configuring checks that the plugin's script exists.
+    sys.path.insert(0, ctx.path.find_dir('tools').abspath())
+    import bundle_plugin as bundler
+    bundler.write(ctx.path.abspath())
 
 
 def options(ctx):
@@ -20,10 +29,12 @@ def options(ctx):
 
 
 def configure(ctx):
+    bundle_plugin(ctx)
     ctx.load('pebble_sdk')
 
 
 def build(ctx):
+    bundle_plugin(ctx)
     ctx.load('pebble_sdk')
 
     demo = os.environ.get('PBLNS_DEMO') == '1'
