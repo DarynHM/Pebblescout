@@ -1,7 +1,7 @@
 {
   "name": "pebblns",
   "author": "PebblNS",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "keywords": [
     "pebble-app"
   ],
@@ -22,6 +22,13 @@
     },
     "capabilities": [
       "configurable"
+    ],
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "To reach Nightscout if it runs on your home network",
+        "required": false
+      }
     ],
     "messageKeys": {
       "BG_MGDL": 0,

@@ -298,6 +298,7 @@ function parseEntries(entries, nowSec) {
     delta: delta,
     trend: resolveTrend(directions[newest.t], delta),
     history: toBuckets(points, nowSec, encodeHistoryByte),
+    points: points,  // exact values, newest first; the bytes above are halved
   };
 }
 
@@ -360,6 +361,10 @@ function parseDeviceStatus(records, nowSec) {
     sensX100: null,
     reasonText: null,
     tbrEndEpoch: null,
+    // When the IOB and the pump figures were current. Either can be older than
+    // the loop run: the pump's come from whichever record last carried them.
+    iobEpoch: null,
+    pumpEpoch: null,
   };
   var list = (records || []).slice();
   list.sort(function (a, b) { return epochSeconds(b) - epochSeconds(a); });
@@ -383,7 +388,10 @@ function parseDeviceStatus(records, nowSec) {
   if (newestLoop) {
     var aps = newestLoop.openaps;
     var loopIob = readIob(aps);
-    if (loopIob) out.iobX100 = Math.round(loopIob.iob * 100);
+    if (loopIob) {
+      out.iobX100 = Math.round(loopIob.iob * 100);
+      out.iobEpoch = loopIob.t || epochSeconds(newestLoop) || null;
+    }
 
     var suggested = aps.suggested || null;
     var enacted = aps.enacted || null;
@@ -426,6 +434,7 @@ function parseDeviceStatus(records, nowSec) {
 
   if (newestPump) {
     var pump = newestPump.pump;
+    out.pumpEpoch = isoSeconds(pump.clock) || epochSeconds(newestPump) || null;
     if (pump.battery && isNum(pump.battery.percent)) out.pumpBattery = Math.round(pump.battery.percent);
     if (isNum(pump.reservoir)) out.reservoirX10 = Math.round(pump.reservoir * 10);
     var ext = pump.extended;
@@ -661,6 +670,7 @@ module.exports = {
   encodeHistoryByte: encodeHistoryByte,
   encodeIobByte: encodeIobByte,
   encodeInsulinByte: encodeInsulinByte,
+  gridStart: gridStart,
   toBuckets: toBuckets,
   toSumBuckets: toSumBuckets,
   toFutureBuckets: toFutureBuckets,
