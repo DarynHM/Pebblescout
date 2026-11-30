@@ -25,6 +25,20 @@ var TOKEN = 'readable-0123456789abcdef';
 })();
 var BUNDLE = fs.readFileSync(path.join(ROOT, PACKAGE.plugin.script), 'utf8');
 
+// What the Pebble app's Android engine takes away from a plugin, by replacing it
+// with a getter that throws (LOCKDOWN_JS in its JsEngine.android.kt): so even
+// `typeof setTimeout` throws. fetch and localStorage are then put back.
+var LOCKED = ['XMLHttpRequest', 'WebSocket', 'navigator', 'document', 'indexedDB', 'sessionStorage', 'alert', 'open',
+              'requestAnimationFrame', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'history',
+              'location', 'parent', 'top', 'self', 'window'];
+
+function lockDown(context) {
+  vm.runInContext(LOCKED.map(function (key) {
+    return "Object.defineProperty(globalThis, '" + key + "', { configurable: true, " +
+           "get: function () { throw new Error('" + key + " is not available to plugins'); } });";
+  }).join(''), context);
+}
+
 function response(status, body) {
   return { ok: status >= 200 && status < 300, status: status, json: function () {
     return typeof body === 'string' ? Promise.reject(new Error('not JSON at ' + HOST)) : Promise.resolve(body);
@@ -48,6 +62,7 @@ function phone(opts) {
     if (p.fail === 'throw') throw new Error('refused ' + url);
     if (p.fail === 'reject') return Promise.reject(new Error('failed ' + url));
     if (p.fail === 'hang') return new Promise(function () {});
+    if (p.fail === 'badfetch') return undefined;
     if (p.fail === 'html') return Promise.resolve(response(200, '<html>'));
     if (p.status !== 200) return Promise.resolve(response(p.status, {}));
     if (/entries/.test(url)) return Promise.resolve(response(200, p.entries));
@@ -75,12 +90,14 @@ function phone(opts) {
         },
         Pebble: { registerSourceHandler: function (h) { handler = h; } },
       };
-      if (!opts.noTimers) {
+      if (opts.timers) {
         globals.setTimeout = function (fn, ms) { p.timers.push({ fn: fn, at: p.now + ms }); return p.timers.length; };
         globals.clearTimeout = function (id) { p.timers[id - 1] = null; };
       }
       function log() { p.logs.push([].slice.call(arguments).join(' ')); }
-      vm.runInContext(BUNDLE, vm.createContext(globals));
+      var context = vm.createContext(globals);
+      if (!opts.timers) lockDown(context);
+      vm.runInContext(BUNDLE, context);
       handler({ kind: 'source', category: category || 'glucose', item: item }, {
         data: function (e) { resolve({ data: JSON.parse(JSON.stringify(e)) }); },
         error: function (code, message) { resolve({ error: code, message: message }); },
@@ -240,8 +257,8 @@ test('every way of failing with nothing cached is a plain error', function () {
   });
 });
 
-test('a request that never answers falls back after 10 s', function () {
-  var ph = phone();
+test('where there are timers, a request that never answers falls back after 10 s', function () {
+  var ph = phone({ timers: true });
   return ph.ask('reading').then(function () {
     ph.later(330);
     ph.fail = 'hang';
@@ -253,8 +270,27 @@ test('a request that never answers falls back after 10 s', function () {
   }).then(function (p) { assert.equal(p.glucose.shortText.text, '6.2'); });
 });
 
-test('works where the host gives a plugin no timers', function () {
-  return phone({ noTimers: true }).props('reading').then(function (p) { assert.ok(p.glucose); });
+test('works whether a plugin\'s timers throw when touched, or work', function () {
+  return phone().props('reading').then(function (p) {
+    assert.ok(p.glucose);
+    return phone({ timers: true }).props('loop');
+  }).then(function (p) { assert.ok(p.iob); });
+});
+
+test('an unexpected failure is named in the log, without its message', function () {
+  var ph = phone();
+  Object.defineProperty(ph, 'now', { get: function () { throw new TypeError('secret ' + TOKEN); } });
+  return ph.ask('reading').then(function (r) {
+    assert.equal(r.error, 'UNKNOWN');
+    assert.equal(r.message, undefined);
+    assert.deepEqual(ph.logs, ['plugin failed: TypeError']);
+  });
+});
+
+test('a fetch that returns nothing at all is just a failed fetch', function () {
+  var ph = phone();
+  ph.fail = 'badfetch';
+  return ph.ask('reading').then(function (r) { assert.equal(r.error, 'PLUGIN_UNAVAILABLE'); });
 });
 
 test('works when nothing can be stored', function () {

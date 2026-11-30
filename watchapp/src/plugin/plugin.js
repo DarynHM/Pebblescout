@@ -91,9 +91,12 @@ function fetchJson(url, callback) {
   }
 
   // The host times requests out itself; this only lets a slow one fall back to
-  // the cache first, where the host provides timers at all.
-  if (typeof setTimeout === 'function') {
+  // the cache first, where a plugin has timers. The Pebble app gives it none, and
+  // on Android makes them throw when so much as looked at, `typeof` included.
+  try {
     timer = setTimeout(function () { settle({ status: 0 }); }, REQUEST_TIMEOUT_MS);
+  } catch (e) {
+    timer = null;
   }
   try {
     fetch(url, { headers: { Accept: 'application/json' } }).then(function (response) {
@@ -229,12 +232,14 @@ function answer(request, respond) {
   }
 }
 
-// Anything unexpected becomes a plain error, with nothing of the cause in it.
+// Anything unexpected becomes a plain error. Only its kind is logged: the message
+// could hold a URL.
 function guarded(respond, fn) {
   return function () {
     try {
       fn.apply(null, arguments);
     } catch (e) {
+      console.log('plugin failed: ' + (e && e.name));
       respond.error('UNKNOWN');
     }
   };

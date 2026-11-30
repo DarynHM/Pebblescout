@@ -179,7 +179,9 @@ permissions it had.
   itself ("3m ago").
 - **One script, no `require`.** `tools/bundle_plugin.py`, called by `wscript` before the SDK checks the
   manifest, wraps the modules into `src/plugin/bundle.js` (gitignored). Add new modules to its list.
-- **No XMLHttpRequest, and timers are not promised.** `nightscout.Client` takes a transport;
+- **No XMLHttpRequest and no timers.** On Android the Pebble app replaces `setTimeout` and friends with
+  getters that throw, so even `typeof setTimeout` does: wrap any use in try. The emulator has timers, so
+  it cannot catch this; `plugin.test.js` locks them down the same way. `nightscout.Client` takes a transport;
   `plugin.js` passes one over `fetch`.
 - **Started afresh per request**, so state lives in `localStorage`, which it shares with PKJS: it reads
   `clay-settings` and keeps `plugin-cache-*`, marked with a hash of site and token. Each request
