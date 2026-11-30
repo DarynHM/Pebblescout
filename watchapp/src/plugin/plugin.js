@@ -74,6 +74,27 @@ function isDue(entry, nowMs) {
   return !entry || nowMs >= entry.dueAt || entry.at > nowMs;
 }
 
+// With no timers, a request Nightscout never answers is ended by the host, as an
+// error this script never sees - time and again, while a face goes on showing what
+// it last had. So a fetch leaves a mark until it finishes. One found at the start of
+// the next request means the last never did, and that request is answered from the
+// cache, under the usual age rules, before the one after it tries again.
+var TRYING_KEY = CACHE_PREFIX + 'trying';
+var TRYING_MAX_MS = 3 * 60 * 1000;  // older, and it says nothing about now
+
+function markTrying(nowMs) {
+  try { localStorage.setItem(TRYING_KEY, String(nowMs)); } catch (e) { /* no mark */ }
+}
+
+function clearTrying() {
+  try { localStorage.setItem(TRYING_KEY, '0'); } catch (e) { /* nothing to clear */ }
+}
+
+function lastTryHung(nowMs) {
+  var at = readJson(TRYING_KEY);
+  return typeof at === 'number' && at > 0 && at <= nowMs && nowMs - at < TRYING_MAX_MS;
+}
+
 // ---------------------------------------------------------------------------
 // Fetching
 // ---------------------------------------------------------------------------
@@ -115,12 +136,13 @@ function fetchJson(url, callback) {
 
 // The site's display unit: true for mmol/L, false for mg/dL, null if not known.
 // Configuration rather than a reading, so the last answer stands if this fails.
-function siteMmol(client, mark, nowMs, callback) {
+function siteMmol(client, mark, nowMs, offline, callback) {
   var held = cached('status', mark);
-  if (!isDue(held, nowMs)) {
-    callback(held.value);
+  if (offline || !isDue(held, nowMs)) {
+    callback(held ? held.value : null);
     return;
   }
+  markTrying(nowMs);
   client.status(function (err, data) {
     var units = !err && data && data.settings && data.settings.units;
     if (typeof units !== 'string' || !units) {
@@ -152,13 +174,14 @@ var ITEMS = {
 // Calls back (known, value): known is false only when there is nothing at all to
 // go on. A failed fetch falls back to the cache, whose age readings.js judges
 // exactly as it would a fresh answer's.
-function load(name, client, mark, nowMs, callback) {
+function load(name, client, mark, nowMs, offline, callback) {
   var item = ITEMS[name];
   var held = cached(name, mark);
-  if (!isDue(held, nowMs)) {
-    callback(true, held.value);
+  if (offline || !isDue(held, nowMs)) {
+    callback(held !== null, held ? held.value : null);
     return;
   }
+  markTrying(nowMs);
   var nowSec = Math.floor(nowMs / 1000);
   item.fetch(client, nowSec, function (err, data) {
     if (err) {
@@ -185,6 +208,24 @@ function formatTime(epoch) {
   return two(d.getHours()) + ':' + two(d.getMinutes());
 }
 
+function options(request, mmol) {
+  return {
+    nowSec: Math.floor(Date.now() / 1000), mmol: mmol, formatTime: formatTime,
+    requested: Array.isArray(request.properties) ? request.properties : null,
+    iconPixelSize: request.iconPixelSize,
+  };
+}
+
+// Nothing to offer. Normally an error; but a face showing the trend as a picture
+// would go on showing its last arrow, so it is given the one that says "none".
+function unavailable(request, respond) {
+  if (request.item === 'reading' && request.iconPixelSize) {
+    respond.data(readings.readingEnvelope(null, options(request, null)));
+    return;
+  }
+  respond.error('PLUGIN_UNAVAILABLE');
+}
+
 function answer(request, respond) {
   var name = request.item;
   if (request.category !== CATEGORY || !Object.prototype.hasOwnProperty.call(ITEMS, name)) {
@@ -193,11 +234,13 @@ function answer(request, respond) {
   }
   var cfg = settings();
   if (!cfg.url) {
-    respond.error('PLUGIN_UNAVAILABLE');
+    unavailable(request, respond);
     return;
   }
 
   var nowMs = Date.now();
+  var offline = lastTryHung(nowMs);
+  clearTrying();
   var mark = siteMark(cfg);
   var client = new nightscout.Client(cfg.url, cfg.token, fetchJson);
   var mmol = cfg.mmolOverride;
@@ -207,18 +250,16 @@ function answer(request, respond) {
 
   function ready() {
     if (--pending > 0) return;
+    clearTrying();
     if (!known) {
-      respond.error('PLUGIN_UNAVAILABLE');
+      unavailable(request, respond);
       return;
     }
     // Judged by the clock now, not when the request began.
-    respond.data(ITEMS[name].envelope(value, {
-      nowSec: Math.floor(Date.now() / 1000), mmol: mmol, formatTime: formatTime,
-      requested: Array.isArray(request.properties) ? request.properties : null,
-    }));
+    respond.data(ITEMS[name].envelope(value, options(request, mmol)));
   }
 
-  load(name, client, mark, nowMs, guarded(respond, function (ok, loaded) {
+  load(name, client, mark, nowMs, offline, guarded(respond, function (ok, loaded) {
     known = ok;
     value = loaded;
     ready();
@@ -226,7 +267,7 @@ function answer(request, respond) {
   if (cfg.mmolOverride !== null) {
     ready();
   } else {
-    siteMmol(client, mark, nowMs, guarded(respond, function (site) {
+    siteMmol(client, mark, nowMs, offline, guarded(respond, function (site) {
       mmol = site;
       ready();
     }));

@@ -6,6 +6,7 @@
 // property is left out, which a face shows as "--". Nothing here may be text
 // that goes stale by itself ("3m ago"); times are given as times.
 
+var arrow = require('./arrow');
 var model = require('../pkjs/model');
 
 // Match STALE_AFTER_SECONDS and LOOP_WARN_MINUTES in main.c.
@@ -98,22 +99,40 @@ function envelope(properties, expirySec, opts) {
   };
 }
 
+// Puts the trend's arrow on p, if the face asked for pictures. A picture cannot be
+// withdrawn the way text can - Pebble's own face goes on drawing the last one it was
+// sent - so once there is no current trend the face is sent a dash to draw instead.
+function addPictures(p, trend, opts) {
+  var pictures = arrow.pictures(trend, opts.iconPixelSize);
+  if (!pictures) return;
+  p.trend = p.trend || {};
+  p.trend.icon = pictures.icon;
+  p.trend.image = pictures.image;
+}
+
 // opts: nowSec; mmol, or null when the display unit is not known, in which case
 // no glucose is given rather than a number that might be in the other unit; and
 // formatTime(epochSec) for the phone's own time zone and clock style; requested,
-// the properties asked for, if any were named.
+// the properties asked for, if any were named; iconPixelSize, if pictures were.
 //
 // glucose/reading, from model.parseEntries (or null).
 function readingEnvelope(entries, opts) {
   var p = {};
-  if (!entries) return envelope(p, 0, opts);
+  if (!entries) {
+    addPictures(p, null, opts);
+    return envelope(p, 0, opts);
+  }
   // True whatever its age: it says when, and is how a face can show it is old.
   if (entries.bgEpoch - opts.nowSec <= MAX_FUTURE_SEC) p.reading_time = time(entries.bgEpoch, opts.formatTime);
-  if (!isCurrent(entries.bgEpoch, opts.nowSec, READING_MAX_AGE_SEC)) return envelope(p, 0, opts);
+  if (!isCurrent(entries.bgEpoch, opts.nowSec, READING_MAX_AGE_SEC)) {
+    addPictures(p, null, opts);
+    return envelope(p, 0, opts);
+  }
 
   if (TREND_SHORT[entries.trend]) {
     p.trend = { shortText: { text: TREND_SHORT[entries.trend] }, longText: { text: TREND_LONG[entries.trend] } };
   }
+  addPictures(p, entries.trend, opts);
   if (opts.mmol === true || opts.mmol === false) {
     var mmol = opts.mmol;
     var unit = unitName(mmol);

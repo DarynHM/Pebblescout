@@ -10,6 +10,7 @@ import os
 MODULES = (
     'src/pkjs/model.js',
     'src/pkjs/nightscout.js',
+    'src/plugin/arrow.js',
     'src/plugin/readings.js',
     'src/plugin/plugin.js',
 )

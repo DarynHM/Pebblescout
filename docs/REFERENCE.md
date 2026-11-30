@@ -137,6 +137,8 @@ the `ReadGlucose` permission (kind `read`: apps that can send data off the phone
 
 - A value is left out, so a face shows `--`, once it is too old: 15 minutes for the reading, 14 for
   everything else, each judged by its own time. `reading_time` and `last_loop` stay.
+- `trend` also comes as `icon` (black, for a face to recolour) and `image` (white on a blue disc), at the
+  size the face asks for. With no current trend both are a dash, on a grey disc.
 - `name` is the label of the one reading asked for (`Glucose`, `Trend`, `IOB`...). When several are
   asked for at once it is left out, as one name would label them all the same.
 - Glucose values are left out if the display unit is not known, rather than guessed.

@@ -177,6 +177,12 @@ permissions it had.
   `LOOP_WARN_MINUTES` in `main.c`. IOB and pump figures go by `iobEpoch` / `pumpEpoch`, not the loop
   run. It is a safety property; `validUntilMs` is set but not relied on. No text may go stale by
   itself ("3m ago").
+- **A picture is replaced, never withdrawn.** Pebble's own complication face keeps drawing the last bitmap
+  when one goes missing or a read fails, so whenever pictures are asked for and there is no current
+  trend, `arrow.js`'s dash is sent - including in place of an error (`unavailable()`).
+- **A hung request is never seen here**: with no timers the host ends it with an error. `markTrying()`
+  leaves a mark until a fetch finishes; the next request finds it and answers from the cache, under the
+  same age rules.
 - **One script, no `require`.** `tools/bundle_plugin.py`, called by `wscript` before the SDK checks the
   manifest, wraps the modules into `src/plugin/bundle.js` (gitignored). Add new modules to its list.
 - **No XMLHttpRequest and no timers.** On Android the Pebble app replaces `setTimeout` and friends with

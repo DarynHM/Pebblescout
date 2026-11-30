@@ -36,7 +36,7 @@ You need the Pebble mobile app 2.0.0 or later.
 
 | Reading | What it shows |
 |---|---|
-| Glucose, delta, trend | The current value, its change, and the trend in words ("Rising"). |
+| Glucose, delta, trend | The current value, its change, and the trend, as an arrow on faces that show pictures or in words ("Rising"). |
 | Reading time | When the reading was taken. Worth showing beside the glucose. |
 | History | Two hours of readings, for faces that draw a graph. |
 | IOB, COB, eventual | Insulin and carbs on board, and the loop's predicted glucose. |
@@ -44,7 +44,8 @@ You need the Pebble mobile app 2.0.0 or later.
 | Last loop | When the loop last ran. |
 
 **Old values disappear.** Glucose, trend and history are withdrawn once the reading is more than 15
-minutes old, and the loop and pump values once they are more than 14, so the face shows `--`.
+minutes old, and the loop and pump values once they are more than 14, so the face shows `--`. An arrow
+is replaced by a dash, since a face may go on drawing a picture that is simply taken away.
 **There is one case this cannot cover:** if your watch loses its Bluetooth connection, a face may
 keep showing the last number it was given with nothing to say it is old.
 

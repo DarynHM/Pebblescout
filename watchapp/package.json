@@ -2,7 +2,7 @@
   "name": "pebblescout",
   "author": "Pebblescout",
   "description": "Pebblescout (Nightscout standalone app): Nightscout glucose and loop data on Pebble, with complications for other watchfaces",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "keywords": [
     "pebble-app",
     "nightscout",
@@ -52,7 +52,7 @@
             "name": ["shortText"],
             "glucose": ["shortText", "longText", "numericValue"],
             "delta": ["shortText", "numericValue"],
-            "trend": ["shortText", "longText"],
+            "trend": ["shortText", "longText", "icon", "image"],
             "reading_time": ["timestamp", "shortText"],
             "history": ["series.numericValue"]
           },

@@ -212,3 +212,22 @@ test('every reading offered has a label', function () {
     });
   });
 });
+
+test('arrows only for a face that asks for pictures, and beside the words', function () {
+  assert.equal('icon' in read([entry(120, 112)]).p.trend, false);
+  var t = read([entry(120, 112, 'SingleUp')], { iconPixelSize: { w: 40, h: 40 } }).p.trend;
+  assert.equal(t.shortText.text, 'Rising');
+  assert.equal(t.icon.width, 40);
+  assert.equal(t.image.height, 40);
+});
+
+test('with no current trend, pictures become the dash rather than nothing', function () {
+  var size = { w: 40, h: 40 };
+  var none = require('../src/plugin/arrow').pictures(null, size);
+  function trend(list) { return read(list, { iconPixelSize: size }).p.trend; }
+  assert.deepEqual(trend([entry(901, 112, 'SingleUp')]), none);                 // stale
+  assert.deepEqual(trend([entry(-301, 112, 'SingleUp')]), none);                // impossible
+  assert.deepEqual(trend([]), none);                                            // nothing
+  assert.deepEqual(trend([entry(60, 112, 'NOT COMPUTABLE')]), none);            // not known
+  assert.notDeepEqual(trend([entry(900, 112, 'SingleUp')]).icon, none.icon);    // still current
+});

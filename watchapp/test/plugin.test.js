@@ -75,11 +75,11 @@ function phone(opts) {
   FakeDate.parse = Date.parse;
 
   // Resolves to { data } or { error }, the first answer given.
-  p.ask = function (item, category, properties) {
+  p.ask = function (item, category, properties, iconPixelSize) {
     return new Promise(function (resolve) {
       var handler = null;
       var globals = {
-        fetch: fetch, Date: FakeDate,
+        fetch: fetch, Date: FakeDate, btoa: btoa,
         console: { log: log, info: log, warn: log, error: log },
         localStorage: {
           getItem: function (k) { return Object.prototype.hasOwnProperty.call(p.storage, k) ? p.storage[k] : null; },
@@ -98,7 +98,8 @@ function phone(opts) {
       var context = vm.createContext(globals);
       if (!opts.timers) lockDown(context);
       vm.runInContext(BUNDLE, context);
-      handler({ kind: 'source', category: category || 'glucose', item: item, properties: properties }, {
+      handler({ kind: 'source', category: category || 'glucose', item: item, properties: properties,
+                iconPixelSize: iconPixelSize }, {
         data: function (e) { resolve({ data: JSON.parse(JSON.stringify(e)) }); },
         error: function (code, message) { resolve({ error: code, message: message }); },
       });
@@ -375,4 +376,72 @@ test('two slots sharing one fetch are each labelled for their own reading', func
     assert.equal(n, 'Trend');
     assert.equal(ph.fetched(/entries/), 1);
   });
+});
+
+test('a face showing the arrow as a picture is always given one to replace it with', function () {
+  var size = { w: 32, h: 32 };
+  var none = JSON.parse(JSON.stringify(require('../src/plugin/arrow').pictures(null, size)));
+  function trend(ph) {
+    return ph.ask('reading', null, ['name', 'trend'], size).then(function (r) {
+      assert.ok(r.data, 'got ' + r.error);
+      assert.equal(r.data.instances[0].properties.name.shortText.text, 'Trend');
+      return r.data.instances[0].properties.trend;
+    });
+  }
+  var ph = phone();
+  return trend(ph).then(function (t) {
+    assert.notDeepEqual(t.icon, none.icon);
+    ph.fail = 'reject';
+    ph.later(15 * 60);
+    return trend(ph);                                    // gone stale
+  }).then(function (t) {
+    assert.deepEqual(t, none);
+    var blocked = phone();
+    blocked.fail = 'reject';
+    return trend(blocked);                               // never had anything
+  }).then(function (t) {
+    assert.deepEqual(t, none);
+    return trend(phone({ settings: {} }));               // no site
+  }).then(function (t) {
+    assert.deepEqual(t, none);
+    return phone({ settings: {} }).ask('reading');       // no picture wanted: an error, as before
+  }).then(function (r) { assert.equal(r.error, 'PLUGIN_UNAVAILABLE'); });
+});
+
+test('after a request Nightscout never answered, the next is answered from the cache', function () {
+  var ph = phone();
+  return ph.ask('reading').then(function () {
+    ph.later(330);
+    ph.fail = 'hang';
+    ph.ask('reading');                                   // ended by the host, with no answer
+    ph.later(60);
+    return ph.props('reading');
+  }).then(function (p) {
+    assert.equal(p.glucose.shortText.text, '6.2');       // 8.5 minutes old: still current
+    var before = ph.fetched(/entries/);
+    ph.fail = null;
+    ph.later(60);
+    return ph.props('reading').then(function () {
+      assert.equal(ph.fetched(/entries/), before + 1);   // and then it tries again
+      ph.later(330);
+      ph.fail = 'hang';
+      ph.ask('reading');
+      ph.later(11 * 60);                                 // a mark this old says nothing
+      ph.fail = null;
+      return ph.props('reading');
+    });
+  }).then(function (p) {
+    assert.equal('glucose' in p, false);                 // fetched, and found stale
+  });
+});
+
+test('a hung Nightscout cannot keep an old reading on a face', function () {
+  var ph = phone();
+  return ph.ask('reading').then(function () {
+    ph.later(15 * 60);
+    ph.fail = 'hang';
+    ph.ask('reading');
+    ph.later(60);
+    return ph.props('reading');
+  }).then(function (p) { assert.equal('glucose' in p, false); });
 });
