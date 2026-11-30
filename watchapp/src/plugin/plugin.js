@@ -214,6 +214,7 @@ function answer(request, respond) {
     // Judged by the clock now, not when the request began.
     respond.data(ITEMS[name].envelope(value, {
       nowSec: Math.floor(Date.now() / 1000), mmol: mmol, formatTime: formatTime,
+      requested: Array.isArray(request.properties) ? request.properties : null,
     }));
   }
 

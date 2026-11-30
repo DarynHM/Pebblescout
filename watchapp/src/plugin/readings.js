@@ -74,25 +74,42 @@ function time(epoch, formatTime) {
   return { timestamp: { value: epoch }, shortText: { text: formatTime(epoch) } };
 }
 
-function envelope(label, properties, expirySec, nowSec) {
-  properties.name = { shortText: { text: label } };
+// What a face shows beside each reading.
+var LABELS = {
+  glucose: 'Glucose', delta: 'Delta', trend: 'Trend', reading_time: 'Time', history: 'History',
+  iob: 'IOB', cob: 'COB', eventual: 'Eventual', reservoir: 'Reservoir', pump_battery: 'Pump bat',
+  last_loop: 'Loop',
+};
+
+// The label for a request's `properties`: that of the one reading asked for. With
+// several, or none named, there is no one answer, since an instance has a single
+// name for all its readings: null, and a face falls back on its own label for each.
+function labelFor(requested) {
+  var wanted = (requested || []).filter(function (p) { return p !== 'name'; });
+  return wanted.length === 1 && Object.prototype.hasOwnProperty.call(LABELS, wanted[0]) ? LABELS[wanted[0]] : null;
+}
+
+function envelope(properties, expirySec, opts) {
+  var label = labelFor(opts.requested);
+  if (label) properties.name = { shortText: { text: label } };
   return {
-    validUntilMs: expirySec ? expirySec * 1000 : nowSec * 1000 + RECHECK_MS,
+    validUntilMs: expirySec ? expirySec * 1000 : opts.nowSec * 1000 + RECHECK_MS,
     instances: [{ instanceId: INSTANCE_ID, properties: properties }],
   };
 }
 
 // opts: nowSec; mmol, or null when the display unit is not known, in which case
 // no glucose is given rather than a number that might be in the other unit; and
-// formatTime(epochSec) for the phone's own time zone and clock style.
+// formatTime(epochSec) for the phone's own time zone and clock style; requested,
+// the properties asked for, if any were named.
 //
 // glucose/reading, from model.parseEntries (or null).
 function readingEnvelope(entries, opts) {
   var p = {};
-  if (!entries) return envelope('Glucose', p, 0, opts.nowSec);
+  if (!entries) return envelope(p, 0, opts);
   // True whatever its age: it says when, and is how a face can show it is old.
   if (entries.bgEpoch - opts.nowSec <= MAX_FUTURE_SEC) p.reading_time = time(entries.bgEpoch, opts.formatTime);
-  if (!isCurrent(entries.bgEpoch, opts.nowSec, READING_MAX_AGE_SEC)) return envelope('Glucose', p, 0, opts.nowSec);
+  if (!isCurrent(entries.bgEpoch, opts.nowSec, READING_MAX_AGE_SEC)) return envelope(p, 0, opts);
 
   if (TREND_SHORT[entries.trend]) {
     p.trend = { shortText: { text: TREND_SHORT[entries.trend] }, longText: { text: TREND_LONG[entries.trend] } };
@@ -116,14 +133,14 @@ function readingEnvelope(entries, opts) {
       numericValue: { values: values, unit: unit, min: range.min, max: range.max },
     } };
   }
-  return envelope('Glucose', p, entries.bgEpoch + READING_MAX_AGE_SEC, opts.nowSec);
+  return envelope(p, entries.bgEpoch + READING_MAX_AGE_SEC, opts);
 }
 
 // glucose/loop, from model.parseDeviceStatus (or null). Each figure is judged by
 // its own time: the pump's can come from an older record than the loop run.
 function loopEnvelope(ds, opts) {
   var p = {};
-  if (!ds) return envelope('Loop', p, 0, opts.nowSec);
+  if (!ds) return envelope(p, 0, opts);
   var expiry = 0;
 
   function current(epoch) {
@@ -152,7 +169,7 @@ function loopEnvelope(ds, opts) {
   if (isNum(ds.pumpBattery) && current(ds.pumpEpoch)) {
     p.pump_battery = reading(ds.pumpBattery, '%', ds.pumpBattery + '%', { min: 0, max: 100 });
   }
-  return envelope('Loop', p, expiry, opts.nowSec);
+  return envelope(p, expiry, opts);
 }
 
 module.exports = {
@@ -162,4 +179,6 @@ module.exports = {
   tenthsMmol: tenthsMmol,
   readingEnvelope: readingEnvelope,
   loopEnvelope: loopEnvelope,
+  labelFor: labelFor,
+  LABELS: LABELS,
 };

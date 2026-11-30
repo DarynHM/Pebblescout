@@ -75,7 +75,7 @@ function phone(opts) {
   FakeDate.parse = Date.parse;
 
   // Resolves to { data } or { error }, the first answer given.
-  p.ask = function (item, category) {
+  p.ask = function (item, category, properties) {
     return new Promise(function (resolve) {
       var handler = null;
       var globals = {
@@ -98,7 +98,7 @@ function phone(opts) {
       var context = vm.createContext(globals);
       if (!opts.timers) lockDown(context);
       vm.runInContext(BUNDLE, context);
-      handler({ kind: 'source', category: category || 'glucose', item: item }, {
+      handler({ kind: 'source', category: category || 'glucose', item: item, properties: properties }, {
         data: function (e) { resolve({ data: JSON.parse(JSON.stringify(e)) }); },
         error: function (code, message) { resolve({ error: code, message: message }); },
       });
@@ -166,7 +166,7 @@ test('every property and shape sent is declared, or the Pebble app would drop it
   function check(item) {
     return ph.props(item).then(function (p) {
       var source = declared(item);
-      assert.deepEqual(Object.keys(p).sort(), Object.keys(source.properties).sort(), 'the fixture covers them all');
+      assert.deepEqual(Object.keys(p).concat('name').sort(), Object.keys(source.properties).sort(), 'the fixture covers them all');
       for (var name in p) {
         for (var shape in p[name]) {
           var key = shape === 'series' ? 'series.' + Object.keys(p[name].series).filter(function (k) {
@@ -235,7 +235,7 @@ test('loop figures go at 14 minutes when uploads stop', function () {
     ph.later(13 * 60);                    // 15 minutes after the 12:00 loop run
     return ph.props('loop');
   }).then(function (p) {
-    assert.deepEqual(Object.keys(p).sort(), ['last_loop', 'name']);
+    assert.deepEqual(Object.keys(p).sort(), ['last_loop']);
   });
 });
 
@@ -361,4 +361,18 @@ test('the plugin only ever reads', function () {
   assert.equal(PACKAGE.plugin.actions, undefined);
   var own = fs.readFileSync(path.join(ROOT, 'src', 'plugin', 'plugin.js'), 'utf8');
   assert.ok(!/method\s*:|registerActionHandler/.test(own));
+});
+
+test('two slots sharing one fetch are each labelled for their own reading', function () {
+  var ph = phone();
+  function name(properties) {
+    return ph.ask('reading', null, properties).then(function (r) { return r.data.instances[0].properties.name.shortText.text; });
+  }
+  return name(['name', 'glucose']).then(function (n) {
+    assert.equal(n, 'Glucose');
+    return name(['name', 'trend']);
+  }).then(function (n) {
+    assert.equal(n, 'Trend');
+    assert.equal(ph.fetched(/entries/), 1);
+  });
 });

@@ -85,26 +85,26 @@ test('the age limits are the watch\'s own', function () {
 test('glucose is withdrawn after 15 minutes, leaving only when it was taken', function () {
   assert.ok(read([entry(900, 112)]).p.glucose);
   var old = read([entry(901, 112), entry(1200, 108)]);
-  assert.deepEqual(Object.keys(old.p).sort(), ['name', 'reading_time']);
+  assert.deepEqual(Object.keys(old.p).sort(), ['reading_time']);
   assert.equal(old.p.reading_time.timestamp.value, NOW - 901);
   assert.ok(old.until > NOW * 1000);   // worth asking again soon
 });
 
 test('a reading from the future beyond a clock error is never offered', function () {
   assert.ok(read([entry(-299, 112)]).p.glucose);
-  assert.deepEqual(Object.keys(read([entry(-301, 112)]).p), ['name']);
+  assert.deepEqual(Object.keys(read([entry(-301, 112)]).p), []);
   var forged = { bgMgdl: 112, bgEpoch: NOW + 3600, delta: 0, trend: 5, points: [] };
-  assert.deepEqual(Object.keys(readings.readingEnvelope(forged, opts()).instances[0].properties), ['name']);
+  assert.deepEqual(Object.keys(readings.readingEnvelope(forged, opts()).instances[0].properties), []);
 });
 
 test('no readings at all still gives a well-formed answer', function () {
-  assert.deepEqual(Object.keys(read([]).p), ['name']);
-  assert.deepEqual(Object.keys(loop(null).p), ['name']);
+  assert.deepEqual(Object.keys(read([]).p), []);
+  assert.deepEqual(Object.keys(loop(null).p), []);
 });
 
 test('an unknown display unit gives no glucose rather than a guess', function () {
   var r = read([entry(120, 112), entry(420, 108)], { mmol: null });
-  assert.deepEqual(Object.keys(r.p).sort(), ['name', 'reading_time', 'trend']);
+  assert.deepEqual(Object.keys(r.p).sort(), ['reading_time', 'trend']);
   var l = loop(status({ eventualMgdl: 98, cobG: 24, loopEpoch: NOW - 60 }), { mmol: null });
   assert.equal('eventual' in l.p, false);
   assert.equal(l.p.cob.shortText.text, '24g');
@@ -155,16 +155,16 @@ test('loop figures are withdrawn after 14 minutes, each by its own time', functi
     for (var k in base) over[k] = base[k];
     return Object.keys(loop(status(over)).p).sort();
   }
-  assert.deepEqual(at(840, 840, 840), ['cob', 'eventual', 'iob', 'last_loop', 'name', 'pump_battery', 'reservoir']);
-  assert.deepEqual(at(841, 841, 841), ['last_loop', 'name']);
+  assert.deepEqual(at(840, 840, 840), ['cob', 'eventual', 'iob', 'last_loop', 'pump_battery', 'reservoir']);
+  assert.deepEqual(at(841, 841, 841), ['last_loop']);
   // A pump record older than a fresh loop run is not made current by it.
-  assert.deepEqual(at(60, 60, 3600), ['cob', 'eventual', 'iob', 'last_loop', 'name']);
-  assert.deepEqual(at(60, 3600, 60), ['cob', 'eventual', 'last_loop', 'name', 'pump_battery', 'reservoir']);
+  assert.deepEqual(at(60, 60, 3600), ['cob', 'eventual', 'iob', 'last_loop']);
+  assert.deepEqual(at(60, 3600, 60), ['cob', 'eventual', 'last_loop', 'pump_battery', 'reservoir']);
 });
 
 test('a figure with no time is withheld', function () {
   var l = loop(status({ iobX100: 100, cobG: 10, eventualMgdl: 98, reservoirX10: 500, pumpBattery: 50 }));
-  assert.deepEqual(Object.keys(l.p), ['name']);
+  assert.deepEqual(Object.keys(l.p), []);
 });
 
 test('the answer expires with whichever figure goes stale first', function () {
@@ -183,5 +183,32 @@ test('short text is short enough for a small slot', function () {
     for (var k in p) {
       if (p[k].shortText) assert.ok(p[k].shortText.text.length <= 7, k + ': ' + p[k].shortText.text);
     }
+  });
+});
+
+test('each reading is labelled as itself, even once withdrawn', function () {
+  var expected = { glucose: 'Glucose', delta: 'Delta', trend: 'Trend', reading_time: 'Time', history: 'History' };
+  for (var k in expected) {
+    assert.equal(read([entry(120, 112), entry(420, 108)], { requested: ['name', k] }).p.name.shortText.text, expected[k]);
+    assert.equal(read([entry(120, 112)], { requested: [k] }).p.name.shortText.text, expected[k]);
+    assert.equal(read([entry(2000, 112)], { requested: ['name', k] }).p.name.shortText.text, expected[k]);
+  }
+  var ds = model.parseDeviceStatus(FIXTURE, NOW);
+  var loops = { iob: 'IOB', cob: 'COB', eventual: 'Eventual', reservoir: 'Reservoir', pump_battery: 'Pump bat', last_loop: 'Loop' };
+  for (var l in loops) assert.equal(loop(ds, { requested: ['name', l] }).p.name.shortText.text, loops[l]);
+});
+
+test('with several readings asked for, or none named, no label is put on them all', function () {
+  [null, undefined, [], ['name'], ['glucose', 'trend'], ['name', 'glucose', 'trend'], ['constructor']].forEach(function (r) {
+    assert.equal('name' in read([entry(120, 112)], { requested: r }).p, false, JSON.stringify(r));
+  });
+});
+
+test('every reading offered has a label', function () {
+  var sources = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).pebble.plugin.sources;
+  sources.forEach(function (s) {
+    Object.keys(s.properties).forEach(function (p) {
+      if (p !== 'name') assert.ok(readings.labelFor(['name', p]), p);
+    });
   });
 });
