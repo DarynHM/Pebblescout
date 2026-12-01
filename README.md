@@ -1,5 +1,7 @@
 # Pebblescout (Nightscout standalone app)
 
+![Pebblescout: Nightscout glucose and loop data on Pebble, and on your watchface](watchapp/store/banner_720x320.png)
+
 Your Nightscout glucose and loop data on a Pebble Time 2, and on the watchface you already use.
 
 Pebblescout talks straight to your Nightscout site from the Pebble phone app. There is no companion
@@ -24,6 +26,21 @@ or [download the latest release](https://github.com/DarynHM/Pebblescout/releases
   refresh.
 - **Never passes off an old reading as current:** after 15 minutes it greys out and says `STALE`.
 - **Your choice of layout, colours and animations** on the settings page.
+
+## Screenshots
+
+<p>
+  <img src="watchapp/store/emery_standard_1_in_range.png" width="200" alt="In range: 6.2 mmol/L with a two-hour graph">
+  <img src="watchapp/store/emery_standard_2_low.png" width="200" alt="Low: 3.2 mmol/L, falling fast">
+  <img src="watchapp/store/emery_standard_3_high.png" width="200" alt="High: 13.5 mmol/L, rising fast">
+</p>
+<p>
+  <img src="watchapp/store/screenshot_2_details.png" width="200" alt="Loop details and site ages">
+  <img src="watchapp/store/screenshot_3_insulin.png" width="200" alt="Insulin entries from the last 24 hours">
+  <img src="watchapp/store/screenshot_5_readings.png" width="200" alt="The last two hours of readings">
+</p>
+
+Pebble Time 2, with demo data. Glucose colours and the target range are your own to set.
 
 ## Complications: your glucose on other watchfaces
 
