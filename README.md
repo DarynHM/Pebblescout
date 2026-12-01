@@ -5,6 +5,9 @@ Your Nightscout glucose and loop data on a Pebble Time 2, and on the watchface y
 Pebblescout talks straight to your Nightscout site from the Pebble phone app. There is no companion
 app to install and nothing to run on your loop phone, and it only ever reads.
 
+**[Get it on the Pebble app store](https://apps.repebble.com/b5d83b70a4df457e86cfcf66)**
+or [download the latest release](https://github.com/DarynHM/Pebblescout/releases/latest).
+
 > **Display only. Not a medical device.** Don't use it for dosing decisions or as a low or high
 > alarm. Your CGM app, your loop and Nightscout itself remain the source of truth.
 
@@ -54,8 +57,9 @@ keep showing the last number it was given with nothing to say it is old.
 1. **Make a read-only token.** In Nightscout, open *Admin Tools*, add a subject with only the
    `readable` role, and copy its access token. Skip this if your site is public. Never use your
    `API_SECRET`.
-2. **Install Pebblescout** on your watch. It is not on the app store yet, so for now you need to
-   [build it](docs/REFERENCE.md#building).
+2. **Install Pebblescout** from the [Pebble app store](https://apps.repebble.com/b5d83b70a4df457e86cfcf66).
+   Or download the `.pbw` from the [latest release](https://github.com/DarynHM/Pebblescout/releases/latest)
+   and open it with the Pebble app, or [build it yourself](docs/REFERENCE.md#building).
 3. **Open its settings** in the Pebble app and enter your site's address and the token.
 4. **Allow the connection** if the Pebble app asks. Until you do, the watch may say
    `Allow site in Pebble app`.
