@@ -53,7 +53,7 @@ node --test watchapp/test/*.test.js
 in-range → low → high → stale (+status footer) → mmol (no delta, negative IOB) → CGM-only →
 empty; DOWN clears to the waiting screen, a second press adds a status line; long-press SELECT
 toggles the graph; long-press DOWN opens the details screen, where a short DOWN moves on to the
-insulin and carb lists (BACK returns; on a list, UP/DOWN page it); long-press UP steps the
+insulin and carb lists (UP or BACK returns; on a list, UP/DOWN page it first); long-press UP steps the
 pull-to-refresh badge through half-pulled, armed and hidden (there is no touch to drag it), and a
 short UP also answers a pending pull with the tick. The emulator's pypkjs runs the real JS too, so a demo build with no URL
 configured will receive `STATUS_TEXT "Set Nightscout URL"` on top of the demo state — expected.
@@ -78,11 +78,12 @@ This branch **defines key 36** (`BOLUS_HISTORY`), which PebblAPS only reserves: 
 grid as `BG_HISTORY`, `0` = none, otherwise `U × 10 = value`, summed per bucket, capped at 255.
 37 `SMB_HISTORY` is the same for SMBs. If PebblAPS phase 2 implements 36 differently, that is a
 deliberate divergence and should be recorded on both branches. New here: 38 `STATUS_TEXT`, and
-39/40 `CFG_NS_URL`/`CFG_NS_TOKEN`, which are **phone-only** — `index.js` deletes them from the
-Clay dictionary before sending, so the token never reaches watch flash. Keep it that way. 41–46
+39/40 `CFG_NS_URL`/`CFG_NS_TOKEN`, which are **phone-only** — `index.js` sends the watch only the
+settings listed in `WATCH_TOGGLES` / `WATCH_NUMBERS`, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+`CFG_ANIMATIONS` (`Settings.animations`, default on) and 63 `CFG_BACK_CLOSES`
+(`Settings.back_closes`, appended last, default off). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
@@ -127,6 +128,9 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 - **`clay-settings` in localStorage is the only store for the URL and token.** `autoHandleEvents`
   is off; `index.js` handles `showConfiguration`/`webviewclosed` itself. Turning it back on would
   send the token to the watch.
+- **A setting saved while the watchapp is closed cannot be delivered then.** `sendSettings()` therefore
+  runs at every `ready` as well as on save, and `resendSettings()` with each watch request until the
+  watch acknowledges. A new display setting must be added to `WATCH_TOGGLES` or `WATCH_NUMBERS`.
 - **Clay display defaults are duplicated**: `defaultValue` in `config.js` and
   `prv_default_settings()` in `main.c`.
 - **Never log a request URL in the JS** — it carries the token as `?token=`.
@@ -209,8 +213,10 @@ Five `Window`s, each one `Layer` with an update proc — immediate-mode drawing,
 main (`root_update_proc`) → details (`details_update_proc`: loop decision and consumable ages) →
 boluses → carbs → readings (all three `draw_list`, the window's `ListKind` in its user data). All are created at
 init; `prv_show_next()` pushes the next one on swipe left or DOWN (long DOWN on the main screen in
-demo). Swipe right or BACK pops one screen, and from the main screen exits. On a list screen,
-swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the last page moves on. Paging is
+demo). Swipe right or BACK pops one screen, and from the main screen exits: the same flow as
+Pebble's own settings, so it stays the default. With `back_closes` set, BACK exits from
+any. UP pops one screen either way, but never exits. On a list screen, swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the
+last page moves on, and UP on the first goes back. Paging is
 by page index (`s_list_page`), not first row: only page 1 has the header (title, period, and the
 IOB / COB / readings-average line), so later pages hold more rows (`s_list_rows1` vs
 `s_list_rowsn`, both from the last draw) and the last page may be short. The insulin
