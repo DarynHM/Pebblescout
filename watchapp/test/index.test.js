@@ -96,7 +96,11 @@ function world(opts) {
   var ctx = vm.createContext({
     Date: FakeDate, XMLHttpRequest: XHR, setTimeout: w.setTimeout, clearTimeout: w.clearTimeout,
     console: { log: function () {} },
-    localStorage: { getItem: function () { return JSON.stringify({ CFG_NS_URL: w.url || 'https://ns.example', CFG_RANGE_LOW: w.low, CFG_RANGE_HIGH: w.high }); }, setItem: function () {} },
+    localStorage: { getItem: function () {
+      var s = { CFG_NS_URL: w.url || 'https://ns.example', CFG_RANGE_LOW: w.low, CFG_RANGE_HIGH: w.high };
+      Object.keys(w.saved || {}).forEach(function (k) { s[k] = w.saved[k]; });
+      return JSON.stringify(s);
+    }, setItem: function () {} },
     Pebble: {
       addEventListener: function (name, fn) { w.handlers[name] = fn; },
       openURL: function () {},
@@ -110,7 +114,7 @@ function world(opts) {
   });
   var cache = {};
   function load(name) {
-    if (name === '@rebble/clay') return function () { return { getSettings: function () { return w.claySettings || {}; } }; };
+    if (name === '@rebble/clay') return function () { return { getSettings: function () { if (w.onSave) w.onSave(); return {}; } }; };
     if (name === 'message_keys') return { REQUEST: 16, REFRESH_ID: 60, CFG_NS_URL: 39, CFG_NS_TOKEN: 40, CFG_UNITS: 30, CFG_RANGE_LOW: 61, CFG_RANGE_HIGH: 62 };
     if (name === './config') return [];
     var file = path.join(SRC, name + '.js');
@@ -388,14 +392,84 @@ test('a new range reaches the watch at once, as its ends and never as typed', fu
   w.run(5000);
   assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [90, 162]);   // the site has none
   var from = w.sent.length;
-  var first = true;
-  Object.defineProperty(w, 'low', { get: function () { var v = first ? undefined : '4.5'; first = false; return v; } });
-  w.claySettings = { 61: '4.5', 62: '', 30: '2', 39: 'https://ns.example', 40: 'secret' };
+  w.onSave = function () { w.low = '4.5'; w.saved = { CFG_UNITS: '2', CFG_NS_TOKEN: 'secret' }; };
   w.handlers.webviewclosed({ response: '{}' });
   w.run(5000);
   var settings = w.sent[from].dict;
-  assert.deepEqual(Object.keys(settings), ['30']);
+  assert.deepEqual(plain(settings), { CFG_UNITS: 2 });
   assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [81, 162]);
+});
+
+// Without the prototype of the context it was made in, which deepEqual minds.
+function plain(o) { return JSON.parse(JSON.stringify(o)); }
+
+function settingsSent(w) {
+  return w.sent.filter(function (s) { return 'CFG_SHOW_PUMP' in s.dict; });
+}
+
+test('saved settings go to the watch at every start, ahead of the reading', function () {
+  var w = world();
+  w.saved = { CFG_SHOW_PUMP: false, CFG_SHOW_TIME: true, CFG_UNITS: '1', CFG_COLOR_LOW: 0xFF0000, CFG_NS_TOKEN: 'secret' };
+  w.ready();
+  w.run(5000);
+  assert.deepEqual(plain(w.sent[0].dict), { CFG_SHOW_PUMP: 0, CFG_SHOW_TIME: 1, CFG_UNITS: 1, CFG_COLOR_LOW: 0xFF0000 });
+  assert.equal(w.last().bg, 100);
+  w.ask();
+  w.run(5000);
+  assert.equal(settingsSent(w).length, 1);   // acknowledged, so not repeated
+});
+
+test('nothing is sent as settings before any are saved', function () {
+  var w = world();
+  w.ready();
+  w.run(5000);
+  assert.ok(w.sent.every(function (s) { return s.bg || s.status; }));
+});
+
+test('settings saved while the watchapp is closed arrive when it next asks', function () {
+  var open = true;
+  var w = world({ ack: function (w, ok, fail) { w.setTimeout(open ? ok : fail, 50); } });
+  w.ready();
+  w.run(5000);
+  open = false;
+  w.onSave = function () { w.saved = { CFG_SHOW_PUMP: false }; };
+  w.handlers.webviewclosed({ response: '{}' });
+  w.run(30000);
+  var tried = settingsSent(w).length;
+  assert.equal(tried, 3);
+  open = true;
+  w.ask();
+  w.run(5000);
+  assert.equal(settingsSent(w).length, tried + 1);
+  w.ask();
+  w.run(5000);
+  assert.equal(settingsSent(w).length, tried + 1);
+});
+
+test('settings that do not get through do not hold the reading back', function () {
+  var w = world({ ack: function (w, ok) { if (!('CFG_SHOW_PUMP' in w.last().dict)) w.setTimeout(ok, 100); } });
+  w.saved = { CFG_SHOW_PUMP: false };
+  w.ready();
+  w.run(12000);
+  assert.ok(w.sent.some(function (s) { return s.bg === 100 && s.at < 10000; }));
+});
+
+test('every display setting on the page is one the watch is sent', function () {
+  var phoneOnly = ['CFG_NS_URL', 'CFG_NS_TOKEN', 'CFG_RANGE_LOW', 'CFG_RANGE_HIGH'];
+  var keys = [];
+  (function collect(items) {
+    items.forEach(function (item) {
+      if (item.messageKey) keys.push(item.messageKey);
+      if (item.items) collect(item.items);
+    });
+  })(require('../src/pkjs/config'));
+  var w = world();
+  w.saved = {};
+  keys.forEach(function (k) { w.saved[k] = phoneOnly.indexOf(k) >= 0 ? 'https://ns.example' : 1; });
+  w.ready();
+  w.run(1000);
+  assert.deepEqual(Object.keys(w.sent[0].dict).sort(),
+                   keys.filter(function (k) { return phoneOnly.indexOf(k) < 0; }).sort());
 });
 
 // The settings page's own script, given Clay's interface.

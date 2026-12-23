@@ -22,7 +22,7 @@ or [download the latest release](https://github.com/DarynHM/Pebblescout/releases
 - **Details screen:** predicted glucose, target, autosens, temp basal, and how old your cannula,
   sensor, insulin and pump battery are.
 - **Lists:** insulin entries and carbs from the last 24 hours, and readings from the last 2 hours.
-- **Touch and buttons:** swipe or press DOWN to move between screens, pull down or press SELECT to
+- **Touch and buttons:** swipe or press UP/DOWN to move between screens, pull down or press SELECT to
   refresh.
 - **Never passes off an old reading as current:** after 15 minutes it greys out and says `STALE`.
 - **Your choice of layout, colours and animations** on the settings page.

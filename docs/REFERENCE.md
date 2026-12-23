@@ -40,6 +40,7 @@ differ, so both can be installed side by side.
 | Reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
 | **App** | | |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
+| BACK closes app | off | Off, BACK goes back one screen, as UP does. |
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
 reading and how fresh it is. Every row you hide hands its height to the graph, or with the graph off, to the glucose value.
@@ -107,7 +108,9 @@ last upload to Nightscout, which it makes each loop run (about every 5 minutes).
 ## Details screen
 
 Swipe left (or press **DOWN**) for a second screen, and again for the insulin, carb and readings lists;
-swipe right or press **BACK** to go back one screen. Swiping right on the main screen closes the app.
+swipe right or press **UP** or **BACK** to go back one screen. Swiping right or pressing **BACK** on
+the main screen closes the app. With **BACK closes app** turned on in settings (it is off by default),
+**BACK** closes the app from any screen.
 
 - **Loop:** eventual BG, target, autosens ratio, time left on the running temp basal, and the
   loop's ISF / CR / deviation / BGI line - all from the newest devicestatus, greyed together once
@@ -122,7 +125,7 @@ swipe right or press **BACK** to go back one screen. Swiping right on the main s
 Two more screens, one list each: the last 24 hours of insulin entries (up to 24, SMBs included and
 marked `SMB`) and of carbs (up to 12), newest first, with time of day, how long ago, and the
 amount. Current IOB sits at the top of the insulin list, and COB at the top of the carb list. Swipe up/down or press **UP**/**DOWN** to page
-through a long list; **DOWN** on the last page moves to the next screen. Only the first page has
+through a long list; **DOWN** on the last page moves to the next screen, and **UP** on the first to the previous one. Only the first page has
 the title and total line; later pages are rows only. Touching the screen flashes arrows at the
 edges for half a second, one for each way you can swipe from there. "Not available" means
 Nightscout could not be reached for it.
@@ -268,6 +271,7 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 39, 40 | `CFG_NS_URL`, `CFG_NS_TOKEN` | Phone-only; never sent to the watch. |
 | 41–46 | `CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`, `_PREDICTIONS` | Clay display toggles. |
 | 59 | `CFG_ANIMATIONS` | Clay toggle; 0 turns animations off. |
+| 63 | `CFG_BACK_CLOSES` | Clay toggle, off by default; 1 makes BACK close the app from any screen. |
 | 61, 62 | `CFG_RANGE_LOW`, `CFG_RANGE_HIGH` | Phone-only, as typed; the watch is sent `LOW_MGDL` and `HIGH_MGDL`. |
 | 64 | `CFG_GRAPH_LINE` | Clay toggle, off by default; 1 joins the readings with a line. Ignored on a round watch. |
 | 65 | `CFG_GRAPH_LINE_ROUND` | The same for a round watch, on by default. |

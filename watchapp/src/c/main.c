@@ -333,6 +333,7 @@ typedef struct {
   bool show_boluses;
   bool show_predictions;
   bool animations;          // tweens and sliding window transitions
+  bool back_closes;         // BACK closes the app from any screen, not just the main one
   bool graph_line;          // readings joined by a line, rather than dots
   bool graph_rim;           // the graph round the rim; round watches only
 } Settings;
@@ -356,6 +357,7 @@ static void prv_default_settings(void) {
   s_settings.show_boluses = true;
   s_settings.show_predictions = true;
   s_settings.animations = true;
+  s_settings.back_closes = false;
   s_settings.graph_line = PBL_IF_ROUND_ELSE(true, false);
   s_settings.graph_rim = false;
 }
@@ -2338,6 +2340,7 @@ static void copy_text_tuple(const Tuple *tuple, char *dest, size_t dest_len) {
 // the data messages, so they have to be handled before the BG_MGDL check below
 // rejects the message as dataless.
 static bool handle_settings_message(DictionaryIterator *iter) {
+  const Settings before = s_settings;
   bool changed = false;
   Tuple *t;
 
@@ -2358,6 +2361,7 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     { MESSAGE_KEY_CFG_SHOW_BOLUSES, &s_settings.show_boluses },
     { MESSAGE_KEY_CFG_SHOW_PREDICTIONS, &s_settings.show_predictions },
     { MESSAGE_KEY_CFG_ANIMATIONS, &s_settings.animations },
+    { MESSAGE_KEY_CFG_BACK_CLOSES, &s_settings.back_closes },
     // Its own key on round, where the default differs: see config.js.
     { PBL_IF_ROUND_ELSE(MESSAGE_KEY_CFG_GRAPH_LINE_ROUND, MESSAGE_KEY_CFG_GRAPH_LINE), &s_settings.graph_line },
     { MESSAGE_KEY_CFG_GRAPH_RIM, &s_settings.graph_rim },
@@ -2391,7 +2395,8 @@ static bool handle_settings_message(DictionaryIterator *iter) {
   }
 
   if (changed) {
-    prv_save_settings();
+    // The JS repeats the settings at every start: no flash write for the same ones.
+    if (memcmp(&before, &s_settings, sizeof(before)) != 0) prv_save_settings();
     if (!s_settings.animations) {
       // Turned off mid-flourish: finish it now rather than let it play out.
       const TweenId decorative[] = { TW_REVEAL, TW_PULSE, TW_WAIT, TW_LIST, TW_SCROLL, TW_HINT };
@@ -2892,7 +2897,8 @@ static int prv_top_list(void) {
 }
 
 // Screens run main -> details (not on round) -> boluses -> carbs -> readings. Forward is swipe left or
-// DOWN; back is swipe right or BACK, and back from the main screen exits.
+// DOWN; back is swipe right, UP or BACK. Swipe right and BACK exit from the main
+// screen, UP never does. With back_closes set, BACK exits from every screen.
 static void prv_show_next(void) {
   Window *top = window_stack_get_top_window();
   Window *next = NULL;
@@ -3055,11 +3061,20 @@ static void click_config_provider(void *context) {
 #endif
 }
 
-// The secondary screens: BACK keeps its default (pop one screen), SELECT
-// refreshes, DOWN moves on to the next screen.
+// The secondary screens: UP (on a list, from its first page) and BACK pop one
+// screen, SELECT refreshes, DOWN moves on to the next screen.
 // BACK on a secondary screen, so the pop honours the animations setting; the
 // system's own BACK always slides.
 static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
+  if (s_settings.back_closes) {
+    window_stack_pop_all(prv_animations_on());
+  } else {
+    window_stack_pop(prv_animations_on());
+  }
+}
+
+// UP, where there is nothing to page up to.
+static void prev_click_handler(ClickRecognizerRef recognizer, void *context) {
   window_stack_pop(prv_animations_on());
 }
 
@@ -3067,6 +3082,7 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
 static void details_click_config_provider(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click_handler);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click_handler);
+  window_single_click_subscribe(BUTTON_ID_UP, prev_click_handler);
   window_single_click_subscribe(BUTTON_ID_DOWN, next_click_handler);
 }
 
@@ -3080,8 +3096,12 @@ static void details_window_unload(Window *window) {
 }
 #endif
 
+// Pages up; at the top of the list, goes back to the previous screen, which is
+// still on the page it was left on.
 static void list_up_handler(ClickRecognizerRef recognizer, void *context) {
-  if (prv_top_list() >= 0) prv_list_scroll((ListKind)prv_top_list(), -1);
+  const int kind = prv_top_list();
+  if (kind >= 0 && prv_list_scroll((ListKind)kind, -1)) return;
+  prev_click_handler(recognizer, context);
 }
 
 // Pages down; at the end of the list, moves on to the next screen.

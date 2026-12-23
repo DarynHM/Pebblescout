@@ -117,6 +117,7 @@ module.exports = [
     items: [
       { type: 'heading', defaultValue: 'App' },
       { messageKey: 'CFG_ANIMATIONS', type: 'toggle', label: 'Animations', defaultValue: true },
+      { messageKey: 'CFG_BACK_CLOSES', type: 'toggle', label: 'BACK closes app', defaultValue: false },
     ],
   },
 
