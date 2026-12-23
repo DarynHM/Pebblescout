@@ -18,10 +18,6 @@ module.exports = [
     type: 'heading',
     defaultValue: 'Pebblescout (Nightscout standalone app)',
   },
-  {
-    type: 'text',
-    defaultValue: 'Display only: not for dosing decisions.',
-  },
 
   {
     type: 'section',
