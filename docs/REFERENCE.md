@@ -26,10 +26,12 @@ differ, so both can be installed side by side.
 | Show IOB, COB and basal | on | The second row. |
 | Show loop and profile | on | The third row. |
 | Show reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
-| Show graph | on | Off makes the glucose value fill the screen, and disables the next three. |
+| Show graph | on | Off makes the glucose value fill the screen, and disables the next five. |
 | Show insulin | on | The IOB strip under the graph. |
 | Show boluses | on | Bolus amounts on the graph and SMBs along its bottom. |
 | Show predictions | on | The loop's forecast; off gives the history the full width. |
+| Line instead of dots | off | Joins the glucose readings with a line. It stops at a gap: nothing is drawn where there was no reading. |
+| Graph around the rim | off | Round watches only, and only on their settings page. Time runs clockwise, and higher glucose is further out. |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
 | Glucose units | Follow Nightscout | Uses the site's display units; mg/dL or mmol/L override it on the watch only. |
 | Target range: low, high | blank | Blank uses Nightscout's range, or 5.0 to 9.0 mmol/L if it has none. |
@@ -263,6 +265,8 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 41–46 | `CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`, `_PREDICTIONS` | Clay display toggles. |
 | 59 | `CFG_ANIMATIONS` | Clay toggle; 0 turns animations off. |
 | 61, 62 | `CFG_RANGE_LOW`, `CFG_RANGE_HIGH` | Phone-only, as typed; the watch is sent `LOW_MGDL` and `HIGH_MGDL`. |
+| 63 | `CFG_GRAPH_LINE` | Clay toggle; 1 joins the readings with a line. |
+| 64 | `CFG_GRAPH_RIM` | Clay toggle; 1 draws the graph round the rim. Ignored on a rectangular watch. |
 | 60 | `REFRESH_ID` | Watch → phone with `REQUEST` 2, echoed back: which pull a message answers. |
 | 47, 48 | `EVENTUAL_MGDL`, `TARGET_MGDL` | Details screen; mg/dL. |
 | 49 | `SENS_X100` | Autosens ratio × 100. |

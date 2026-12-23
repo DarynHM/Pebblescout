@@ -333,6 +333,8 @@ typedef struct {
   bool show_boluses;
   bool show_predictions;
   bool animations;          // tweens and sliding window transitions
+  bool graph_line;          // readings joined by a line, rather than dots
+  bool graph_rim;           // the graph round the rim; round watches only
 } Settings;
 
 static Settings s_settings;
@@ -354,6 +356,8 @@ static void prv_default_settings(void) {
   s_settings.show_boluses = true;
   s_settings.show_predictions = true;
   s_settings.animations = true;
+  s_settings.graph_line = false;
+  s_settings.graph_rim = false;
 }
 
 static bool prv_animations_on(void) {
@@ -892,10 +896,30 @@ static void fill_triangle(GContext *ctx, GPoint tip, int half_w, int h, bool dow
 
 #define BOLUS_COLOUR GColorVividCerulean
 
+// One piece of the line option, from one reading to the next. Each reading colours the
+// half nearest it, so a jump through the range shows where it came from and went to.
+static void draw_reading_line(GContext *ctx, GPoint a, int a_mgdl, GPoint b, int b_mgdl) {
+  const GPoint mid = GPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_context_set_stroke_color(ctx, colour_for_bg(a_mgdl));
+  graphics_draw_line(ctx, a, mid);
+  graphics_context_set_stroke_color(ctx, colour_for_bg(b_mgdl));
+  graphics_draw_line(ctx, mid, b);
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+// Whether the reading in bucket i gets a dot. With the line on, only the newest, and one
+// with a gap on both sides, which no line would show.
+static bool prv_reading_has_dot(int i) {
+  if (!s_settings.graph_line || i == s_snap.history_len - 1) return true;
+  return (i == 0 || s_snap.history[i - 1] == 0) && s_snap.history[i + 1] == 0;
+}
+
 // Plots history as discrete dots with the in-range band marked by a yellow high
 // line and a red low line, boluses marked on it, then the loop's own predicted
-// curves to the right of a "now" divider. Dots rather than a polyline because gaps in CGM data are
-// common and a line would invent readings across them.
+// curves to the right of a "now" divider. Dots by default. The line is an option, and only
+// ever joins neighbouring readings: gaps in CGM data are common and a line across one
+// would invent readings.
 static void draw_graph(GContext *ctx, GRect box) {
   // Hidden predictions are treated as absent, so the history takes the full
   // width and the scale ignores the forecast.
@@ -987,8 +1011,15 @@ static void draw_graph(GContext *ctx, GRect box) {
   for (int i = 0; i < s_snap.history_len; i++) {
     if (s_snap.history[i] == 0) continue;  // gap, draw nothing
     int value = s_snap.history[i] * 2;
-    graphics_context_set_fill_color(ctx, colour_for_bg(value));
-    graphics_fill_circle(ctx, GPoint(GRAPH_X(i), GRAPH_Y(value)), 2);
+    if (s_settings.graph_line && i > 0 && s_snap.history[i - 1] != 0) {
+      const int before = s_snap.history[i - 1] * 2;
+      draw_reading_line(ctx, GPoint(GRAPH_X(i - 1), GRAPH_Y(before)), before,
+                        GPoint(GRAPH_X(i), GRAPH_Y(value)), value);
+    }
+    if (prv_reading_has_dot(i)) {
+      graphics_context_set_fill_color(ctx, colour_for_bg(value));
+      graphics_fill_circle(ctx, GPoint(GRAPH_X(i), GRAPH_Y(value)), 2);
+    }
   }
 
   // A new reading just landed: a ring spreads out from the newest dot and
@@ -1030,7 +1061,11 @@ static void draw_graph(GContext *ctx, GRect box) {
         break;
       }
     }
-    if (anchor_y - 7 < box.origin.y + 1) anchor_y = box.origin.y + 8;
+    // At the very top of the plot the triangle has to cover the reading, and its amount
+    // goes under the curve: beside the triangle it would be printed over it.
+    const int reading_y = anchor_y + 4;
+    const bool at_top = anchor_y - 7 < box.origin.y + 1;
+    if (at_top) anchor_y = box.origin.y + 8;
     fill_triangle(ctx, GPoint(x, anchor_y), 4, 7, true, BOLUS_COLOUR);
 
     static char amount_buf[8];
@@ -1041,7 +1076,9 @@ static void draw_graph(GContext *ctx, GRect box) {
     // triangle still marks the bolus.
     int lx = label_x;
     int ly = anchor_y - 7 - 16;
-    if (ly < box.origin.y + 1) {
+    if (at_top) {
+      ly = (reading_y > anchor_y ? reading_y : anchor_y) + 2;
+    } else if (ly < box.origin.y + 1) {
       // No room above without crossing the graph's top border: beside the
       // triangle instead, level with it.
       lx = x + 6;
@@ -1348,6 +1385,7 @@ static GPoint prv_nudged(GPoint centre) {
 }
 
 #ifdef PBL_ROUND
+#include "round_rim.h"
 #include "round_main.h"
 #endif
 
@@ -2320,6 +2358,8 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     { MESSAGE_KEY_CFG_SHOW_BOLUSES, &s_settings.show_boluses },
     { MESSAGE_KEY_CFG_SHOW_PREDICTIONS, &s_settings.show_predictions },
     { MESSAGE_KEY_CFG_ANIMATIONS, &s_settings.animations },
+    { MESSAGE_KEY_CFG_GRAPH_LINE, &s_settings.graph_line },
+    { MESSAGE_KEY_CFG_GRAPH_RIM, &s_settings.graph_rim },
   };
   for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
     if ((t = dict_find(iter, toggles[i].key))) {

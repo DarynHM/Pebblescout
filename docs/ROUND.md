@@ -33,7 +33,18 @@ says `STALE`, and a failed fetch always says why.
 
 ![Low, high, stale, mmol/L, glucose only, widest values, rows hidden, graph off](round/states.png)
 
-An earlier version bent the graph round the rim; it is in this branch's history at `a0ef9c4`.
+## Graph options
+
+![Dots, line, rim with dots, rim with a line](round/graph-options.png)
+
+The same made-up data four ways: two missing readings, a fall to 40, then 400 fifteen minutes later, with
+boluses of 4.5, 1.2 and 6.0 U.
+
+- **Line instead of dots** (both watches, off by default) joins neighbouring readings. It stops at a gap.
+- **Graph around the rim** (round only, off by default) puts the reading in the middle. Time runs clockwise
+  from lower left, and higher glucose is further out.
+- Boluses are the blue triangles with their amount; the small ones along the bottom, or inside the rim graph,
+  are SMBs.
 
 ## The other screens
 
@@ -45,11 +56,12 @@ An earlier version bent the graph round the rim; it is in this branch's history 
 
 ## How it fits the code
 
-`src/c/round_main.h` holds the layout of the round main screen. `main.c` includes it only for round watches
+`src/c/round_main.h` holds the layout of the round main screen, and `round_rim.h` the rim graph. `main.c` includes it only for round watches
 and calls it from `draw_main`; it calls `draw_graph` like the Time 2 does. The lists are the same code on both
 watches, with round positions chosen by `PBL_IF_ROUND_ELSE`. Nothing in `src/pkjs`, `src/plugin` or the wire
 protocol changes. On the Time 2, every screen was compared before and after: below the clock, only times of
-day differ.
+day differ, with the graph options off. One case is deliberately different: a bolus at the very top of the
+graph has its amount under the curve, where it used to be printed over it.
 
 ## Still to do
 

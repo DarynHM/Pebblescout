@@ -2,7 +2,8 @@
 // shares that file's state, formatting, graph and drawing helpers; only the layout
 // is here.
 //
-// The circle is widest across the middle, so the graph goes there, wider than on the
+// With the rim graph (round_rim.h, an option) the reading is in the middle instead.
+// Otherwise: the circle is widest across the middle, so the graph goes there, wider than on the
 // rectangular screen. The reading is centred above it and the rows below, each no
 // wider than the circle is at that height.
 //
@@ -54,6 +55,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   const GPoint c = GPoint(bounds.size.w / 2, bounds.size.h / 2);
   const bool mmol = prv_use_mmol();
   const bool big = !s_settings.show_graph;
+  const bool rim = !big && s_settings.graph_rim;
   const int age_seconds = (int)(time(NULL) - (time_t)s_snap.bg_epoch);
   const bool stale = age_seconds > STALE_AFTER_SECONDS;
   const bool has_status = s_status_text[0] != '\0';
@@ -61,6 +63,8 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
   GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   GFont f24b = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+
+  if (rim) draw_dial(ctx, c);
 
   // --- The reading ----------------------------------------------------------
   const GColor delta_colour = stale ? GColorDarkGray : GColorWhite;
@@ -76,7 +80,11 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   format_minutes(mins, sizeof(mins), age_seconds);
   snprintf(age_buf, sizeof(age_buf), "%s%s", stale ? "STALE" : mins, s_from_cache ? " ." : "");
 
-  if (s_settings.show_time) draw_time_bar_at(ctx, bounds.size.w, big ? 14 : TIME_BAR_Y);
+  if (s_settings.show_time) draw_time_bar_at(ctx, bounds.size.w, big ? 14 : (rim ? c.y - 58 : TIME_BAR_Y));
+  if (rim) {
+    draw_text(ctx, value_buf, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD),
+              GRect(c.x - 62, c.y - 46, 124, 50), value_colour, GTextAlignmentCenter);
+  }
   if (big) {
     const GRect area = GRect(c.x - 98, 40, 196, 92);
     const GSize size = big_text_size(value_buf, area.size);
@@ -84,9 +92,10 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
                   GRect(c.x - size.w / 2, area.origin.y + (area.size.h - size.h) / 2,
                         size.w, size.h),
                   value_colour);
-
+  }
+  if (big || rim) {
     // The arrow and the change, centred together under the value.
-    const int line_y = c.y + 4;
+    const int line_y = big ? c.y + 4 : c.y - 1;
     const int delta_w = measure_w(delta_buf, f24b, 80);
     const int x = c.x - (28 + 6 + delta_w) / 2;
     draw_trend_arrow(ctx, prv_nudged(GPoint(x + 14, line_y + 17)), s_snap.trend, value_colour);
@@ -126,7 +135,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   // The circle narrows downwards, so the longest row is highest. A hidden row's height
   // goes to the graph, up to where the circle gets too narrow for the row left.
   int y = c.y + 48;
-  if (!big) {
+  if (!big && !rim) {
     const int rows_h = (s_settings.show_treatment_row ? 20 : 0) + (has_status ? 18 : 0) +
                        (s_settings.show_loop_row ? 20 : 0) +
                        (s_settings.show_pump && !has_status ? 18 : 0);

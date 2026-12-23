@@ -425,19 +425,26 @@ function settingsPage(values) {
 }
 
 test('graph options are disabled while the graph is off, and keep their values', function () {
-  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS'];
-  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true };
+  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS', 'CFG_GRAPH_LINE', 'CFG_GRAPH_RIM'];
+  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: true, CFG_GRAPH_RIM: false, CFG_SHOW_TIME: true };
   var items = settingsPage(values);
   function disabled() { return keys.map(function (k) { return items[k].disabled; }); }
-  assert.deepEqual(disabled(), [true, true, true]);
+  assert.deepEqual(disabled(), [true, true, true, true, true]);
   items.CFG_SHOW_GRAPH.set(true);
-  assert.deepEqual(disabled(), [false, false, false]);
+  assert.deepEqual(disabled(), [false, false, false, false, false]);
   items.CFG_SHOW_GRAPH.set(false);
-  assert.deepEqual(disabled(), [true, true, true]);
+  assert.deepEqual(disabled(), [true, true, true, true, true]);
   assert.equal(items.CFG_SHOW_TIME.disabled, false);
-  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true });
+  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: true, CFG_GRAPH_RIM: false, CFG_SHOW_TIME: true });
   var config = fs.readFileSync(path.join(SRC, 'config.js'), 'utf8');
   keys.concat('CFG_SHOW_GRAPH').forEach(function (k) { assert.ok(config.indexOf("'" + k + "'") > 0, k); });
+});
+
+test('the settings page works on a rectangular watch, which has no rim option', function () {
+  var items = settingsPage({ CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: true, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: false });
+  assert.equal(items.CFG_GRAPH_LINE.disabled, true);
+  items.CFG_SHOW_GRAPH.set(true);
+  assert.equal(items.CFG_GRAPH_LINE.disabled, false);
 });
 
 test('the settings page has no more than three sentences on it', function () {

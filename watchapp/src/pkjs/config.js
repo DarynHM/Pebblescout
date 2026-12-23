@@ -106,6 +106,20 @@ module.exports = [
         label: 'Show predictions',
         defaultValue: true,
       },
+      {
+        messageKey: 'CFG_GRAPH_LINE',
+        type: 'toggle',
+        label: 'Line instead of dots',
+        defaultValue: false,
+      },
+      {
+        // Left out of the page on a rectangular watch.
+        messageKey: 'CFG_GRAPH_RIM',
+        type: 'toggle',
+        label: 'Graph around the rim',
+        defaultValue: false,
+        capabilities: ['ROUND'],
+      },
     ],
   },
 
