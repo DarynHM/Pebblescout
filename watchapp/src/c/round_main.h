@@ -213,18 +213,24 @@ static void draw_dial(GContext *ctx, GPoint c) {
 }
 
 // Up to three texts set side by side and centred together, since a round row has
-// no edges to align to.
+// no edges to align to. The last is shortened if the row would pass max_w, as a long
+// profile name can.
 typedef struct {
   const char *text;
   GColor colour;
 } RoundItem;
 
-static void draw_round_row(GContext *ctx, int cx, int y, GFont font, const RoundItem *items, int n) {
+static void draw_round_row(GContext *ctx, int cx, int y, int max_w, GFont font,
+                           const RoundItem *items, int n) {
   const int gap = 10;
   int w[3], total = 0;
   for (int i = 0; i < n; i++) {
     w[i] = measure_w(items[i].text, font, 200);
     total += w[i] + (i ? gap : 0);
+  }
+  if (n > 0 && total > max_w) {
+    w[n - 1] -= total - max_w;
+    total = max_w;
   }
   int x = cx - total / 2;
   for (int i = 0; i < n; i++) {
@@ -294,7 +300,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     else snprintf(cob, sizeof(cob), "--g");
     if (s_snap.basal_x100 >= 0) format_x100(basal, sizeof(basal), s_snap.basal_x100, "U/h");
     else snprintf(basal, sizeof(basal), "--U/h");
-    draw_round_row(ctx, c.x, y, f18, (RoundItem[]) {
+    draw_round_row(ctx, c.x, y, 190, f18, (RoundItem[]) {
       { iob, GColorWhite }, { cob, GColorWhite },
       { basal, s_snap.tbr_active ? GColorCyan : GColorWhite } }, 3);
     y += 20;
@@ -321,14 +327,14 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     }
     // Under a status there is only width for the loop's age.
     const bool profile = !has_status && s_snap.profile_text[0] != '\0';
-    draw_round_row(ctx, c.x, y, f18, (RoundItem[]) {
+    draw_round_row(ctx, c.x, y, 180, f18, (RoundItem[]) {
       { loop, colour },
       { s_snap.profile_text, s_snap.temp_profile ? GColorVividCerulean : GColorLightGray } },
       profile ? 2 : 1);
     y += 20;
   }
   if (s_settings.show_pump && !has_status) {
-    static char res[16], bat[16];
+    static char res[24], bat[24];
     RoundItem items[2];
     int n = 0;
     if (s_snap.reservoir_x10 >= 0) {
@@ -339,6 +345,6 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
       snprintf(bat, sizeof(bat), "Bat %d%%", s_snap.pump_battery);
       items[n++] = (RoundItem) { bat, GColorLightGray };
     }
-    draw_round_row(ctx, c.x, y + 3, f14, items, n);
+    draw_round_row(ctx, c.x, y + 3, 140, f14, items, n);
   }
 }

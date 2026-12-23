@@ -1,6 +1,6 @@
 # Pebble Round 2 version
 
-A proposal, with a working prototype of the main screen on this branch. The watch is `gabbro` in the
+A proposal, with every screen working in the emulator on this branch. The watch is `gabbro` in the
 SDK: 260x260, round, colour, touch, 128 KB for an app, the same as the Pebble Time 2 (`emery`).
 
 ## One repository, one app
@@ -35,27 +35,29 @@ says `STALE`, and a failed fetch always says why.
 
 ![Low, high, stale, mmol/L, glucose only, widest values, graph off, waiting](round/states.png)
 
+## The other screens
+
+![Details, insulin, carbs and readings](round/other-screens.png)
+
+- **Details:** the figures are centred in two columns. The rim shows how far the cannula (left) and the
+  insulin (right) are towards 72 hours, with a notch at 48. The sensor and pump battery get no arc, as their
+  lifetimes vary.
+- **Lists:** every row is as wide as the circle allows at the first and last row, so none is cut off. A long
+  list shows its page as a mark on the rim.
+
 ## How it fits the code
 
-`src/c/round_main.h` holds the round layout. `main.c` includes it only for round watches and calls it
-from `draw_main`; it uses the same state, formatting, colours, animations, touch and messages. Nothing in
-`src/pkjs`, `src/plugin` or the wire protocol changes. The seven demo states on the Time 2 are
-pixel-identical below the clock before and after.
+`src/c/round_main.h` holds the round main screen. `main.c` includes it only for round watches and calls it
+from `draw_main`. The details and list screens are the same code on both watches, with round positions
+chosen by `PBL_IF_ROUND_ELSE`. Nothing in `src/pkjs`, `src/plugin` or the wire protocol changes. On the Time 2,
+every screen was compared before and after: below the clock, only times of day differ.
 
-## Still to build
+## Still to do
 
-![Details and insulin list, not laid out yet](round/still-to-do.png)
-
-**Not fit to publish yet.** The details and list screens still use the rectangular layout, and it is cut off
-at the edges in a way that misleads: an eventual glucose of 104 reads as 4.
-
-1. Details: the loop figures as a centred two-column block, and the site ages round the rim. Cannula
-   and insulin can fill an arc towards their 72 hours; sensor and pump battery get no such judgement, as now.
-2. Lists: a few centred rows, narrower at the top and bottom, with the page shown on the rim.
-3. Pull to refresh: the spinner runs round the rim instead of in a small badge.
-4. Share the row text between the two layouts, so a wording change is made once.
-5. Store screenshots at 260x260, and the README and REFERENCE.
-6. A check on a real watch: the emulator has no touch.
+1. A check on a real watch: the emulator has no touch, so swipes and pull to refresh are untested on round.
+2. Pull to refresh could run round the rim instead of in a small badge.
+3. Share the main screen's row text between the two layouts, so a wording change is made once.
+4. Store screenshots at 260x260, and the README and REFERENCE.
 
 ## Building and testing
 
