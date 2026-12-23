@@ -53,7 +53,7 @@ node --test watchapp/test/*.test.js
 in-range → low → high → stale (+status footer) → mmol (no delta, negative IOB) → CGM-only →
 empty; DOWN clears to the waiting screen, a second press adds a status line; long-press SELECT
 toggles the graph; long-press DOWN opens the details screen, where a short DOWN moves on to the
-insulin and carb lists (BACK returns; on a list, UP/DOWN page it); long-press UP steps the
+insulin and carb lists (UP or BACK returns; on a list, UP/DOWN page it first); long-press UP steps the
 pull-to-refresh badge through half-pulled, armed and hidden (there is no touch to drag it), and a
 short UP also answers a pending pull with the tick. The emulator's pypkjs runs the real JS too, so a demo build with no URL
 configured will receive `STATUS_TEXT "Set Nightscout URL"` on top of the demo state — expected.
@@ -78,11 +78,12 @@ This branch **defines key 36** (`BOLUS_HISTORY`), which PebblAPS only reserves: 
 grid as `BG_HISTORY`, `0` = none, otherwise `U × 10 = value`, summed per bucket, capped at 255.
 37 `SMB_HISTORY` is the same for SMBs. If PebblAPS phase 2 implements 36 differently, that is a
 deliberate divergence and should be recorded on both branches. New here: 38 `STATUS_TEXT`, and
-39/40 `CFG_NS_URL`/`CFG_NS_TOKEN`, which are **phone-only** — `index.js` deletes them from the
-Clay dictionary before sending, so the token never reaches watch flash. Keep it that way. 41–46
+39/40 `CFG_NS_URL`/`CFG_NS_TOKEN`, which are **phone-only** — `index.js` sends the watch only the
+settings listed in `WATCH_TOGGLES` / `WATCH_NUMBERS`, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, appended last, default on). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+`CFG_ANIMATIONS` (`Settings.animations`, default on) and 63 `CFG_BACK_CLOSES`
+(`Settings.back_closes`, appended last, default off). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
@@ -127,6 +128,9 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 - **`clay-settings` in localStorage is the only store for the URL and token.** `autoHandleEvents`
   is off; `index.js` handles `showConfiguration`/`webviewclosed` itself. Turning it back on would
   send the token to the watch.
+- **A setting saved while the watchapp is closed cannot be delivered then.** `sendSettings()` therefore
+  runs at every `ready` as well as on save, and `resendSettings()` with each watch request until the
+  watch acknowledges. A new display setting must be added to `WATCH_TOGGLES` or `WATCH_NUMBERS`.
 - **Clay display defaults are duplicated**: `defaultValue` in `config.js` and
   `prv_default_settings()` in `main.c`.
 - **Never log a request URL in the JS** — it carries the token as `?token=`.
@@ -156,8 +160,8 @@ sets its own. Then `model.buildMessage` assembles one dictionary. If entries fai
 failed section is just omitted. A REQUEST during a fetch is ignored; within 20 s of a send it is
 answered from the last message - except `REQUEST 2` (`FORCE_REQUEST`, a pull to refresh), which
 always starts a new fetch and also marks the consumable ages due. A pull carries `REFRESH_ID` (60),
-echoed in every message from fetches since; a repeat of the same id does not start another fetch. Next poll: reading time + 5:20, clamped to 30 s–5 min; 60 s on
-error. The send queue keeps one AppMessage in flight, tries it up to 3 times on a nack or timeout (once, if
+echoed in every message from fetches since; a repeat of the same id does not start another fetch. Next poll: reading time + 5:20, clamped to 30 s–5 min, easing from 30 s to 2 min
+once that reading is overdue; 60 s on error. The send queue keeps one AppMessage in flight, tries it up to 3 times on a nack or timeout (once, if
 newer data is queued behind it), and replaces a
 queued-but-unsent data message with a newer one.
 
@@ -209,8 +213,10 @@ Five `Window`s, each one `Layer` with an update proc — immediate-mode drawing,
 main (`root_update_proc`) → details (`details_update_proc`: loop decision and consumable ages) →
 boluses → carbs → readings (all three `draw_list`, the window's `ListKind` in its user data). All are created at
 init; `prv_show_next()` pushes the next one on swipe left or DOWN (long DOWN on the main screen in
-demo). Swipe right or BACK pops one screen, and from the main screen exits. On a list screen,
-swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the last page moves on. Paging is
+demo). Swipe right or BACK pops one screen, and from the main screen exits: the same flow as
+Pebble's own settings, so it stays the default. With `back_closes` set, BACK exits from
+any. UP pops one screen either way, but never exits. On a list screen, swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the
+last page moves on, and UP on the first goes back. Paging is
 by page index (`s_list_page`), not first row: only page 1 has the header (title, period, and the
 IOB / COB / readings-average line), so later pages hold more rows (`s_list_rows1` vs
 `s_list_rowsn`, both from the last draw) and the last page may be short. The insulin
@@ -257,7 +263,9 @@ Layout is top-down from `top` (the clock strip, `TIME_BAR_H`, when shown): row 1
 the glucose value, trend, delta and age are **never** behind a toggle (they carry the reading and
 its staleness), and the footer is drawn whenever `s_status_text` is set, even with the pump line
 off. Hidden predictions are zeroed at the top of `draw_graph` so they also drop out of the scale
-and the x-axis. The clock redraws on a `MINUTE_UNIT` tick and follows `clock_is_24h_style()`.
+and the x-axis. The clock and ages redraw on a `MINUTE_UNIT` tick (the clock follows
+`clock_is_24h_style()`); `prv_schedule_age_redraw` adds one timer for the moment the reading's age, `STALE` or
+an overdue loop run changes. There is no other periodic redraw: each one is the whole screen.
 
 Persistence, all load-bearing:
 
@@ -274,7 +282,8 @@ Persistence, all load-bearing:
 - `history_step_min` is a divisor that comes off the wire and off flash: always pass it through
   `prv_step_min()` (accepts 1–60, else 5).
 
-Writes are gated on `bg_epoch` changing; `deinit()` catches the rest. `SNAPSHOT_PERSIST_ENABLED`
+Writes are gated on `bg_epoch` changing; `deinit()` catches the rest, if anything arrived since the last
+write (`s_unsaved`). `saved_at` is when the data arrived, never the time of the write. `SNAPSHOT_PERSIST_ENABLED`
 is false in demo builds.
 
 `prv_start_refresh()` retries `REQUEST` on a backoff until data or a status arrives, then once a minute
@@ -309,7 +318,7 @@ insulin across a gap), with its own scale never less than 1.00 U.
 
 Animations are short custom `Animation` tweens (`tween_start`, `TweenId` in `main.c`) that only record progress and redraw; the draw code reads it. Graph wipe-in when data first appears, a pulse (ring on the newest dot, arrow nudge) on a new live reading that is not already STALE, bouncing dots on the waiting screen (one 30 s tween, since a repeating play count stops early on this firmware), list rows sliding in, and list paging (`TW_SCROLL`): `draw_list` draws two whole pages
 (`draw_list_page`, at a vertical offset) so the old page slides out and the next follows it in, the
-way screens slide sideways. **Never tween a glucose value** - intermediate numbers would be readings that never happened. The system frees a finished animation; the demo build logs `heap used` on UP to prove it stays flat.
+way screens slide sideways. `tween_update` redraws only when `tween_frame` says the picture changed, so a tween's drawing and its case there must agree. **Never tween a glucose value** - intermediate numbers would be readings that never happened. The system frees a finished animation; the demo build logs `heap used` on UP to prove it stays flat.
 
 The Animations setting off makes `tween_start` refuse every tween except `TW_DONE` (the
 pull badge's result hold, which `draw_pull` then draws still), stops any decorative
@@ -326,3 +335,11 @@ dependable arrow coverage.
 
 - `reference-files/AndroidAPSdocs/`, `reference-files/pebbleDocs/`
 - `pebble-watchface-agent-skill/` — upstream sample projects.
+
+## Bundled skill
+
+`.claude/skills/pebble-watchface/` is an unmodified copy of `skills/pebble-watchface` from
+[coredevices/pebble-watchface-agent-skill](https://github.com/coredevices/pebble-watchface-agent-skill)
+at `ea2e01e`. To update it, copy that directory over it again; don't edit it here. It is general Pebble
+guidance, aimed at new projects: where it differs from this file (SDK version, ES5 in PebbleKit JS,
+layout, publishing), this file wins.

@@ -688,10 +688,14 @@ function statusForHttp(code) {
   return 'Nightscout error ' + code;
 }
 
-// When to poll next: just after the next CGM reading is due, within limits.
+// When to poll next: just after the next CGM reading is due, within limits. An
+// overdue one is asked for every 30 s at first, then less and less often, up to
+// every 2 min: a sensor can be silent for hours, and every poll costs the phone
+// five requests and the watch a full message.
 function nextPollDelayMs(bgEpoch, nowMs) {
   if (!(bgEpoch > 0)) return 60 * 1000;
   var due = bgEpoch * 1000 + (5 * 60 + 20) * 1000 - nowMs;
+  if (due < 0) return clamp(-due / 2, 30 * 1000, 2 * 60 * 1000);
   return clamp(due, 30 * 1000, 5 * 60 * 1000);
 }
 
