@@ -156,8 +156,8 @@ sets its own. Then `model.buildMessage` assembles one dictionary. If entries fai
 failed section is just omitted. A REQUEST during a fetch is ignored; within 20 s of a send it is
 answered from the last message - except `REQUEST 2` (`FORCE_REQUEST`, a pull to refresh), which
 always starts a new fetch and also marks the consumable ages due. A pull carries `REFRESH_ID` (60),
-echoed in every message from fetches since; a repeat of the same id does not start another fetch. Next poll: reading time + 5:20, clamped to 30 s–5 min; 60 s on
-error. The send queue keeps one AppMessage in flight, tries it up to 3 times on a nack or timeout (once, if
+echoed in every message from fetches since; a repeat of the same id does not start another fetch. Next poll: reading time + 5:20, clamped to 30 s–5 min, easing from 30 s to 2 min
+once that reading is overdue; 60 s on error. The send queue keeps one AppMessage in flight, tries it up to 3 times on a nack or timeout (once, if
 newer data is queued behind it), and replaces a
 queued-but-unsent data message with a newer one.
 
@@ -257,7 +257,9 @@ Layout is top-down from `top` (the clock strip, `TIME_BAR_H`, when shown): row 1
 the glucose value, trend, delta and age are **never** behind a toggle (they carry the reading and
 its staleness), and the footer is drawn whenever `s_status_text` is set, even with the pump line
 off. Hidden predictions are zeroed at the top of `draw_graph` so they also drop out of the scale
-and the x-axis. The clock redraws on a `MINUTE_UNIT` tick and follows `clock_is_24h_style()`.
+and the x-axis. The clock and ages redraw on a `MINUTE_UNIT` tick (the clock follows
+`clock_is_24h_style()`); `prv_schedule_age_redraw` adds one timer for the moment the reading's age, `STALE` or
+an overdue loop run changes. There is no other periodic redraw: each one is the whole screen.
 
 Persistence, all load-bearing:
 
@@ -274,7 +276,8 @@ Persistence, all load-bearing:
 - `history_step_min` is a divisor that comes off the wire and off flash: always pass it through
   `prv_step_min()` (accepts 1–60, else 5).
 
-Writes are gated on `bg_epoch` changing; `deinit()` catches the rest. `SNAPSHOT_PERSIST_ENABLED`
+Writes are gated on `bg_epoch` changing; `deinit()` catches the rest, if anything arrived since the last
+write (`s_unsaved`). `saved_at` is when the data arrived, never the time of the write. `SNAPSHOT_PERSIST_ENABLED`
 is false in demo builds.
 
 `prv_start_refresh()` still retries `REQUEST` on a backoff until data or a status arrives — the JS
@@ -299,7 +302,7 @@ insulin across a gap), with its own scale never less than 1.00 U.
 
 Animations are short custom `Animation` tweens (`tween_start`, `TweenId` in `main.c`) that only record progress and redraw; the draw code reads it. Graph wipe-in when data first appears, a pulse (ring on the newest dot, arrow nudge) on a new live reading that is not already STALE, bouncing dots on the waiting screen (one 30 s tween, since a repeating play count stops early on this firmware), list rows sliding in, and list paging (`TW_SCROLL`): `draw_list` draws two whole pages
 (`draw_list_page`, at a vertical offset) so the old page slides out and the next follows it in, the
-way screens slide sideways. **Never tween a glucose value** - intermediate numbers would be readings that never happened. The system frees a finished animation; the demo build logs `heap used` on UP to prove it stays flat.
+way screens slide sideways. `tween_update` redraws only when `tween_frame` says the picture changed, so a tween's drawing and its case there must agree. **Never tween a glucose value** - intermediate numbers would be readings that never happened. The system frees a finished animation; the demo build logs `heap used` on UP to prove it stays flat.
 
 The Animations setting off makes `tween_start` refuse every tween except `TW_DONE` (the
 pull badge's result hold, which `draw_pull` then draws still), stops any decorative
