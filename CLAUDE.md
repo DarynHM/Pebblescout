@@ -293,8 +293,18 @@ Writes are gated on `bg_epoch` changing; `deinit()` catches the rest, if anythin
 write (`s_unsaved`). `saved_at` is when the data arrived, never the time of the write. `SNAPSHOT_PERSIST_ENABLED`
 is false in demo builds.
 
-`prv_start_refresh()` still retries `REQUEST` on a backoff until data or a status arrives — the JS
-fetches on `ready` anyway, so this is a backstop for a lost first answer.
+`prv_start_refresh()` retries `REQUEST` on a backoff until data or a status arrives, then once a minute
+for as long as the app is open: a phone app that was asleep may miss the whole backoff. A request that
+times out (10 s) is sent again at once, and an ask refused because one is still in flight uses up no
+step - otherwise one lost request eats the backoff, and a pull gets a single try. Once answered,
+`prv_expect_next()` arms the next ask for when the following reading is overdue, since a phone may
+suspend the JS's timers; a JS that is polling always answers first, so this normally sends nothing.
+
+**The firmware can leave the outbox BUSY for good** (PebbleOS issue 3446: the acknowledgement times out
+and the send then fails), after which no request, pull included, leaves the watch until the app runs
+again. When every send has been refused for `OUTBOX_STUCK_MS`, `prv_restart_app()` closes the app and a
+wakeup reopens it 2 s later, at most every 5 min (`RESTART_KEY 7`); the wakeup's cookie carries on a
+pull. To reproduce it, set the outbox phase to 5 (`OUT_AWAITING_OUTBOX_CALLBACK`) over the emulator's gdb port.
 
 Pull to refresh (`PullState` in `main.c`): a downward drag on the main or details screen, or on a
 list already at its first row, shows a badge that follows the finger (`draw_pull`, drawn last by

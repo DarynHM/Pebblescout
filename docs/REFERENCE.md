@@ -68,6 +68,10 @@ While the app is open it polls just after each CGM reading is due (the reading's
 5 min 20 s, kept between 30 s and 5 min; an overdue reading is asked for every 30 s at first, easing off to every 2 min), and every 60 s while something is failing. The watchapp
 fetches nothing while it is closed; the plugin does only while another face is showing its readings.
 
+The watch also asks for itself, once a minute while the phone does not answer and when an expected
+reading has not come, because a phone can suspend the app's timers. If the watch's message channel
+gets stuck, the app closes and reopens by itself after about 15 seconds.
+
 ## Reading the display
 
 ```

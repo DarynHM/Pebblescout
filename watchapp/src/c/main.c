@@ -2249,13 +2249,52 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
 // AppMessage
 // ---------------------------------------------------------------------------
 
-static void request_update(void) {
+// One send is in flight from here until the sent or failed callback.
+static bool s_outbox_in_flight;
+// Set once the firmware has refused every send for OUTBOX_STUCK_MS.
+static bool s_outbox_stuck;
+static AppTimer *s_outbox_timer;
+// The firmware gives a send 10 s to be acknowledged. Being BUSY for this long
+// with nothing in flight, or in flight for this long, is not waiting any more.
+#define OUTBOX_STUCK_MS 15000
+
+static void prv_start_refresh(void);
+static void prv_restart_app(void);
+
+static void prv_outbox_timer_stop(void) {
+  if (s_outbox_timer) {
+    app_timer_cancel(s_outbox_timer);
+    s_outbox_timer = NULL;
+  }
+}
+
+static void outbox_timer_callback(void *data) {
+  s_outbox_timer = NULL;
+  s_outbox_in_flight = false;
+  s_outbox_stuck = true;
+  prv_start_refresh();  // one more try: a restart if it is refused as well
+}
+
+// Asks the phone for a reading. False if an earlier send still holds the outbox,
+// so this ask is worth repeating soon.
+static bool request_update(void) {
+  if (s_outbox_in_flight) return false;
+
   DictionaryIterator *iter;
   AppMessageResult result = app_message_outbox_begin(&iter);
   if (result != APP_MSG_OK) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "outbox_begin failed: %d", (int)result);
-    return;
+    if (s_outbox_stuck) {
+      prv_restart_app();
+      return true;
+    }
+    if (!s_outbox_timer) {
+      s_outbox_timer = app_timer_register(OUTBOX_STUCK_MS, outbox_timer_callback, NULL);
+    }
+    return false;
   }
+  s_outbox_stuck = false;
+  prv_outbox_timer_stop();
 
   // 2 asks for a fresh fetch (pull to refresh); 1 may be answered from the
   // phone's copy of the last send.
@@ -2264,16 +2303,31 @@ static void request_update(void) {
   result = app_message_outbox_send();
   if (result != APP_MSG_OK) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "outbox_send failed: %d", (int)result);
+    return true;
   }
+  s_outbox_in_flight = true;
+  s_outbox_timer = app_timer_register(OUTBOX_STUCK_MS, outbox_timer_callback, NULL);
+  return true;
 }
 
 // One request at open is not enough. The first send goes out from init(),
 // before the event loop runs and usually before the phone has finished binding
 // the companion, and every way it can fail is silent - so the ask is repeated
-// on a backoff until an answer actually arrives.
-static const uint16_t REFRESH_BACKOFF_MS[] = { 1500, 4000, 10000, 25000 };
-#define REFRESH_ATTEMPTS \
+// on a backoff until an answer actually arrives. The last step repeats for as
+// long as the app is open: a phone app that was asleep can take longer than
+// the whole backoff to come round, and nothing else would ask it again.
+static const uint16_t REFRESH_BACKOFF_MS[] = { 1500, 4000, 10000, 25000, 60000 };
+#define REFRESH_STEPS \
     ((int)(sizeof(REFRESH_BACKOFF_MS) / sizeof(REFRESH_BACKOFF_MS[0])))
+// After a request timed out: straight away, as the wait has been long enough.
+#define REFRESH_RESEND_MS 500
+
+// Once answered, the JS polls by itself, but a phone may suspend its timers in
+// the background, so the watch asks again when a reading it should have had by
+// now has not come. A JS that is polling gets there first (5 min 20 s after the
+// reading), so this normally sends nothing.
+#define EXPECT_AFTER_READING_SEC (6 * 60 + 40)
+#define EXPECT_OVERDUE_SEC (6 * 60)
 
 static int s_refresh_attempt;
 
@@ -2286,28 +2340,73 @@ static void prv_cancel_refresh(void) {
   }
 }
 
-// Arms the next attempt, or stops once the backoff is exhausted. Giving up is
-// deliberate: past ~40s the phone is not coming, and retrying forever would
-// keep waking the radio for a screen the user has probably already left.
-static void prv_arm_refresh(void) {
-  if (s_refresh_attempt >= REFRESH_ATTEMPTS) return;
+static void prv_arm_refresh(uint32_t delay_ms) {
   prv_cancel_refresh();
-  s_refresh_timer = app_timer_register(REFRESH_BACKOFF_MS[s_refresh_attempt],
-                                       refresh_timer_callback, NULL);
-  s_refresh_attempt++;
+  s_refresh_timer = app_timer_register(delay_ms, refresh_timer_callback, NULL);
+}
+
+// Asks now, and arms the next ask. A step of the backoff is not used up while an
+// earlier send holds the outbox.
+static void prv_ask(void) {
+  const int step = s_refresh_attempt;
+  if (request_update() && step < REFRESH_STEPS - 1) s_refresh_attempt++;
+  prv_arm_refresh(REFRESH_BACKOFF_MS[step]);
 }
 
 // Starts a fresh round: ask now, then keep asking until an answer lands.
 static void prv_start_refresh(void) {
   s_refresh_attempt = 0;
-  request_update();
-  prv_arm_refresh();
+  prv_ask();
 }
 
 static void refresh_timer_callback(void *data) {
   s_refresh_timer = NULL;
-  request_update();
-  prv_arm_refresh();
+  prv_ask();
+}
+
+// Answered: the next ask waits until the reading after this one is overdue.
+static void prv_expect_next(int32_t bg_epoch) {
+  int32_t wait = bg_epoch + EXPECT_AFTER_READING_SEC - (int32_t)time(NULL);
+  if (wait < 60 || wait > EXPECT_AFTER_READING_SEC) wait = EXPECT_OVERDUE_SEC;
+  s_refresh_attempt = 0;
+  prv_arm_refresh((uint32_t)wait * 1000);
+}
+
+// The firmware can leave the outbox BUSY for good: when a send's
+// acknowledgement times out and the send itself then fails, as when the link
+// drops after the phone has been asleep, it waits for a callback that has
+// already been (PebbleOS issue 3446). No request can leave the watch after
+// that, a pull included, and only a new run of the app clears it. So the app
+// closes and has a wakeup open it again a moment later.
+#define RESTART_KEY 7
+#define RESTART_MIN_SEC (5 * 60)
+#define RESTART_DELAY_SEC 2
+enum { RESTART_ROUTINE = 0, RESTART_PULL = 1 };
+
+static void prv_restart_app(void) {
+  // With no phone there is nobody to ask; connection_handler comes back here.
+  if (!connection_service_peek_pebble_app_connection()) return;
+  const int32_t now = (int32_t)time(NULL);
+  const int32_t last = persist_exists(RESTART_KEY) ? persist_read_int(RESTART_KEY) : 0;
+  if (now >= last && now - last < RESTART_MIN_SEC) return;  // never in a loop
+  wakeup_cancel_all();
+  const WakeupId id = wakeup_schedule(now + RESTART_DELAY_SEC,
+                                      s_force_refresh ? RESTART_PULL : RESTART_ROUTINE, false);
+  if (id < 0) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "restart not scheduled: %d", (int)id);
+    return;
+  }
+  persist_write_int(RESTART_KEY, now);
+  APP_LOG(APP_LOG_LEVEL_WARNING, "outbox stuck, restarting");
+  window_stack_pop_all(false);
+}
+
+// Whether this run was opened by prv_restart_app to finish a pull.
+static bool prv_restarted_for_pull(void) {
+  WakeupId id;
+  int32_t reason;
+  return launch_reason() == APP_LAUNCH_WAKEUP && wakeup_get_launch_event(&id, &reason) &&
+         reason == RESTART_PULL;
 }
 
 // Ends the spinner with a tick (data arrived) or a "!" (a status, or nothing).
@@ -2340,7 +2439,8 @@ static void prv_answered(DictionaryIterator *iter, bool ok) {
     const Tuple *id = dict_find(iter, MESSAGE_KEY_REFRESH_ID);
     if (!id || (uint32_t)tuple_to_int32(id) != s_refresh_id) return;
   }
-  prv_cancel_refresh();
+  const Tuple *epoch = dict_find(iter, MESSAGE_KEY_BG_EPOCH);
+  prv_expect_next(epoch ? tuple_to_int32(epoch) : 0);
   prv_pull_finish(ok);
 }
 
@@ -2677,13 +2777,22 @@ static void inbox_dropped_callback(AppMessageResult reason, void *context) {
 static void outbox_failed_callback(DictionaryIterator *iter, AppMessageResult reason,
                                    void *context) {
   APP_LOG(APP_LOG_LEVEL_ERROR, "outbox failed: %d", (int)reason);
-  // Nearly always "the phone link was not up yet", so try again instead of
-  // leaving the app waiting on the next poll.
-  prv_arm_refresh();
+  s_outbox_in_flight = false;
+  prv_outbox_timer_stop();
+  // The timer armed with the request covers a quick failure, nearly always "the
+  // phone link was not up yet". One that took the whole ten seconds to fail has
+  // waited long enough, and a pull has not much longer. Not once the backoff is
+  // down to its last step, though: that would keep the radio busy for nobody.
+  if (reason == APP_MSG_SEND_TIMEOUT &&
+      (s_force_refresh || s_refresh_attempt < REFRESH_STEPS - 1)) {
+    prv_arm_refresh(REFRESH_RESEND_MS);
+  }
 }
 
 static void outbox_sent_callback(DictionaryIterator *iter, void *context) {
   APP_LOG(APP_LOG_LEVEL_DEBUG, "outbox sent");
+  s_outbox_in_flight = false;
+  prv_outbox_timer_stop();
 }
 
 // ---------------------------------------------------------------------------
@@ -3290,7 +3399,11 @@ static void init(void) {
   // The JS fetches on its own "ready" event, so this is a backstop - but keep
   // asking until data or a status arrives, because every way this first
   // request can fail is silent.
-  prv_start_refresh();
+  if (prv_restarted_for_pull()) {
+    prv_manual_refresh();
+  } else {
+    prv_start_refresh();
+  }
 
   connection_service_subscribe((ConnectionHandlers) {
     .pebble_app_connection_handler = connection_handler,
@@ -3322,6 +3435,7 @@ static void deinit(void) {
   tick_timer_service_unsubscribe();
   touch_service_unsubscribe();
   prv_cancel_refresh();
+  prv_outbox_timer_stop();
   if (s_hint_timer) app_timer_cancel(s_hint_timer);
   if (s_pull_timer) app_timer_cancel(s_pull_timer);
   if (s_age_timer) {
