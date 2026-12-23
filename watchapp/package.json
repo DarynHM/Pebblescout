@@ -2,7 +2,7 @@
   "name": "pebblescout",
   "author": "Pebblescout",
   "description": "Pebblescout (Nightscout standalone app): Nightscout glucose and loop data on Pebble, with complications for other watchfaces",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "keywords": [
     "pebble-app",
     "nightscout",
