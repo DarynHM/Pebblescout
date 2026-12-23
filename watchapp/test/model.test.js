@@ -391,7 +391,11 @@ test('statusForHttp messages fit the watch buffer', function () {
 test('nextPollDelayMs aims just past the next reading, within limits', function () {
   var bg = NOW;
   assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 60 * 1000), 260 * 1000);
-  assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 20 * 60 * 1000), 30 * 1000);
+  assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 310 * 1000), 30 * 1000);
+  // Overdue: every 30 s at first, easing off to every 2 min.
+  assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 350 * 1000), 30 * 1000);
+  assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 500 * 1000), 90 * 1000);
+  assert.equal(model.nextPollDelayMs(bg, bg * 1000 + 20 * 60 * 1000), 120 * 1000);
   assert.equal(model.nextPollDelayMs(0, 0), 60 * 1000);
 });
 
