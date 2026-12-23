@@ -139,7 +139,8 @@
       "CFG_ANIMATIONS": 59,
       "REFRESH_ID": 60,
       "CFG_RANGE_LOW": 61,
-      "CFG_RANGE_HIGH": 62
+      "CFG_RANGE_HIGH": 62,
+      "CFG_UP_GOES_BACK": 63
     },
     "resources": {
       "media": []
