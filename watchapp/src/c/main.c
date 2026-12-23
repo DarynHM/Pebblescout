@@ -1337,6 +1337,10 @@ static GPoint prv_nudged(GPoint centre) {
   return polar(centre, tween_bump(TW_PULSE, 5), TREND_ANGLE_EIGHTHS[s_snap.trend] * (TRIG_MAX_ANGLE / 8));
 }
 
+#ifdef PBL_ROUND
+#include "round_main.h"
+#endif
+
 static void draw_main(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
 
@@ -1347,6 +1351,11 @@ static void draw_main(Layer *layer, GContext *ctx) {
     draw_waiting(ctx, bounds);
     return;
   }
+
+#ifdef PBL_ROUND
+  draw_round_main(ctx, bounds);
+  return;
+#endif
 
   const int w = bounds.size.w;
   const bool big = !s_settings.show_graph;

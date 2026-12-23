@@ -15,6 +15,8 @@ Nightscout ──HTTPS──▶ PebbleKit JS (in the Pebble app) ──BT──�
 
 - `watchapp/src/c/main.c` — the watchapp (not a watchface). Shared ancestry with PebblAPS's
   `main.c`; keep the two comparable where they don't have a reason to differ.
+- `watchapp/src/c/round_main.h` — the main screen on a round watch (`gabbro`), included by `main.c`. See
+  `docs/ROUND.md` for the design and what is still missing.
 - `watchapp/src/pkjs/` — the data source. `model.js` (pure, Node-testable), `nightscout.js`
   (XHR client), `index.js` (Clay, polling, send queue), `config.js` (Clay page).
 - `watchapp/src/plugin/` — a Pebble plugin (mobile app 2.0.0+) in the same PBW, offering readings to
