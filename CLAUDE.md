@@ -316,3 +316,11 @@ dependable arrow coverage.
 
 - `reference-files/AndroidAPSdocs/`, `reference-files/pebbleDocs/`
 - `pebble-watchface-agent-skill/` — upstream sample projects.
+
+## Bundled skill
+
+`.claude/skills/pebble-watchface/` is an unmodified copy of `skills/pebble-watchface` from
+[coredevices/pebble-watchface-agent-skill](https://github.com/coredevices/pebble-watchface-agent-skill)
+at `ea2e01e`. To update it, copy that directory over it again; don't edit it here. It is general Pebble
+guidance, aimed at new projects: where it differs from this file (SDK version, ES5 in PebbleKit JS,
+layout, publishing), this file wins.
