@@ -40,8 +40,8 @@ says `STALE`, and a failed fetch always says why.
 The same made-up data four ways: two missing readings, a fall to 40, then 400 fifteen minutes later, with
 boluses of 4.5, 1.2 and 6.0 U.
 
-- **Line instead of dots** (both watches, off by default) joins neighbouring readings. It stops at a gap.
-- **Graph around the rim** (round only, off by default) puts the reading in the middle. Time runs clockwise
+- **Line instead of dots** (both watches; on by default for round, off for the Time 2) joins neighbouring readings. It stops at a gap.
+- **Wrap graph around the edge** (round only, off by default) puts the reading in the middle. Time runs clockwise
   from lower left, and higher glucose is further out.
 - Boluses are the blue triangles with their amount; the small ones along the bottom, or inside the rim graph,
   are SMBs.
@@ -74,3 +74,10 @@ graph has its amount under the curve, where it used to be printed over it.
 
 As in [REFERENCE](REFERENCE.md#building), with `--emulator gabbro`. On Ubuntu 24.04 in WSL the emulator also
 needs `libsdl2-2.0-0 libglib2.0-0 libpixman-1-0 zlib1g libsndio7.0`; Ubuntu 22.04 is too old for it.
+
+## Settings
+
+![The settings page on round, left, and on the Time 2, right](round/settings.png)
+
+Each watch gets only the settings that apply to it. The other pictures in this file were taken with dots,
+before the line became the default on round.

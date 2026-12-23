@@ -63,12 +63,18 @@ function nsConfig() {
 }
 
 Pebble.addEventListener('showConfiguration', function () {
+  // The page leaves out what the watch in use has no use for, going by its shape. With
+  // no watch known, Clay would fail on that, so it gets the page of a Time 2.
+  var watch = null;
+  try { watch = Pebble.getActiveWatchInfo(); } catch (e) { /* not on every runtime */ }
+  clay.meta.activeWatchInfo = watch && watch.platform ? watch : { platform: 'emery', firmware: { major: 4, minor: 0 } };
   Pebble.openURL(clay.generateUrl());
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
   if (!e || !e.response) return;
   var before = nsConfig();
+  var saved = readClaySettings();
   var dict;
   try {
     dict = clay.getSettings(e.response);  // also persists to localStorage
@@ -76,6 +82,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
     console.log('could not read settings: ' + err.message);
     return;
   }
+  // Clay stores only what was on the page: keep what another watch's page has saved.
+  var now = readClaySettings();
+  for (var key in saved) {
+    if (!(key in now)) now[key] = saved[key];
+  }
+  localStorage.setItem('clay-settings', JSON.stringify(now));
   delete dict[messageKeys.CFG_NS_URL];
   delete dict[messageKeys.CFG_NS_TOKEN];
   // Used here: the watch is sent the range they work out to.

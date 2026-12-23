@@ -141,8 +141,9 @@
       "REFRESH_ID": 60,
       "CFG_RANGE_LOW": 61,
       "CFG_RANGE_HIGH": 62,
-      "CFG_GRAPH_LINE": 63,
-      "CFG_GRAPH_RIM": 64
+      "CFG_GRAPH_LINE": 64,
+      "CFG_GRAPH_LINE_ROUND": 65,
+      "CFG_GRAPH_RIM": 66
     },
     "resources": {
       "media": []

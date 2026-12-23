@@ -57,149 +57,70 @@ module.exports = [
   {
     type: 'section',
     items: [
-      { type: 'heading', defaultValue: 'Layout' },
-      {
-        messageKey: 'CFG_SHOW_TIME',
-        type: 'toggle',
-        label: 'Show time',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_TREATMENT_ROW',
-        type: 'toggle',
-        label: 'Show IOB, COB and basal',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_LOOP_ROW',
-        type: 'toggle',
-        label: 'Show loop and profile',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_PUMP',
-        type: 'toggle',
-        label: 'Show reservoir and pump battery',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_GRAPH',
-        type: 'toggle',
-        label: 'Show graph',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_INSULIN',
-        type: 'toggle',
-        label: 'Show insulin',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_BOLUSES',
-        type: 'toggle',
-        label: 'Show boluses',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_SHOW_PREDICTIONS',
-        type: 'toggle',
-        label: 'Show predictions',
-        defaultValue: true,
-      },
-      {
-        messageKey: 'CFG_GRAPH_LINE',
-        type: 'toggle',
-        label: 'Line instead of dots',
-        defaultValue: false,
-      },
-      {
-        // Left out of the page on a rectangular watch.
-        messageKey: 'CFG_GRAPH_RIM',
-        type: 'toggle',
-        label: 'Graph around the rim',
-        defaultValue: false,
-        capabilities: ['ROUND'],
-      },
-    ],
-  },
-
-  {
-    type: 'section',
-    items: [
-      { type: 'heading', defaultValue: 'Units' },
+      { type: 'heading', defaultValue: 'Glucose' },
       {
         messageKey: 'CFG_UNITS',
         type: 'select',
-        label: 'Glucose units',
+        label: 'Units',
         defaultValue: '0',
         options: [
-          { label: 'Follow Nightscout', value: '0' },
+          { label: 'Same as Nightscout', value: '0' },
           { label: 'mg/dL', value: '1' },
           { label: 'mmol/L', value: '2' },
         ],
       },
-    ],
-  },
-
-  {
-    type: 'section',
-    items: [
-      { type: 'heading', defaultValue: 'Target range' },
       {
         messageKey: 'CFG_RANGE_LOW',
         type: 'input',
-        label: 'Low (mmol/L or mg/dL)',
+        label: 'Low limit',
         defaultValue: '',
         attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
       },
       {
         messageKey: 'CFG_RANGE_HIGH',
         type: 'input',
-        label: 'High (mmol/L or mg/dL)',
+        label: 'High limit',
         defaultValue: '',
         attributes: { type: 'text', inputmode: 'decimal', placeholder: 'From Nightscout', maxlength: 5 },
       },
+      { messageKey: 'CFG_COLOR_LOW', type: 'color', label: 'Low colour', sunlight: false, defaultValue: '#FF0000' },
+      { messageKey: 'CFG_COLOR_IN_RANGE', type: 'color', label: 'In-range colour', sunlight: false, defaultValue: '#00FF00' },
+      { messageKey: 'CFG_COLOR_HIGH', type: 'color', label: 'High colour', sunlight: false, defaultValue: '#FFFF00' },
     ],
   },
 
   {
     type: 'section',
     items: [
-      { type: 'heading', defaultValue: 'Glucose colours' },
-      {
-        messageKey: 'CFG_COLOR_LOW',
-        type: 'color',
-        label: 'Below range',
-        sunlight: false,
-        defaultValue: '#FF0000',
-      },
-      {
-        messageKey: 'CFG_COLOR_IN_RANGE',
-        type: 'color',
-        label: 'In range',
-        sunlight: false,
-        defaultValue: '#00FF00',
-      },
-      {
-        messageKey: 'CFG_COLOR_HIGH',
-        type: 'color',
-        label: 'Above range',
-        sunlight: false,
-        defaultValue: '#FFFF00',
-      },
+      { type: 'heading', defaultValue: 'Graph' },
+      { messageKey: 'CFG_SHOW_GRAPH', type: 'toggle', label: 'Show graph', defaultValue: true },
+      // One switch on the page, two keys. A round watch starts with the line and a
+      // rectangular one with dots, and the phone keeps one set of saved values for both.
+      { messageKey: 'CFG_GRAPH_LINE_ROUND', type: 'toggle', label: 'Line instead of dots', defaultValue: true, capabilities: ['ROUND'] },
+      { messageKey: 'CFG_GRAPH_LINE', type: 'toggle', label: 'Line instead of dots', defaultValue: false, capabilities: ['NOT_ROUND'] },
+      { messageKey: 'CFG_GRAPH_RIM', type: 'toggle', label: 'Wrap graph around the edge', defaultValue: false, capabilities: ['ROUND'] },
+      { messageKey: 'CFG_SHOW_PREDICTIONS', type: 'toggle', label: 'Forecast', defaultValue: true },
+      { messageKey: 'CFG_SHOW_BOLUSES', type: 'toggle', label: 'Boluses', defaultValue: true },
+      { messageKey: 'CFG_SHOW_INSULIN', type: 'toggle', label: 'Insulin on board bars', defaultValue: true },
     ],
   },
 
   {
     type: 'section',
     items: [
-      { type: 'heading', defaultValue: 'Motion' },
-      {
-        messageKey: 'CFG_ANIMATIONS',
-        type: 'toggle',
-        label: 'Animations',
-        defaultValue: true,
-      },
+      { type: 'heading', defaultValue: 'Also on the main screen' },
+      { messageKey: 'CFG_SHOW_TIME', type: 'toggle', label: 'Clock', defaultValue: true },
+      { messageKey: 'CFG_SHOW_TREATMENT_ROW', type: 'toggle', label: 'IOB, COB and basal', defaultValue: true },
+      { messageKey: 'CFG_SHOW_LOOP_ROW', type: 'toggle', label: 'Loop status and profile', defaultValue: true },
+      { messageKey: 'CFG_SHOW_PUMP', type: 'toggle', label: 'Reservoir and pump battery', defaultValue: true },
+    ],
+  },
+
+  {
+    type: 'section',
+    items: [
+      { type: 'heading', defaultValue: 'App' },
+      { messageKey: 'CFG_ANIMATIONS', type: 'toggle', label: 'Animations', defaultValue: true },
     ],
   },
 

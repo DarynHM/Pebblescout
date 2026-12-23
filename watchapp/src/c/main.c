@@ -356,7 +356,7 @@ static void prv_default_settings(void) {
   s_settings.show_boluses = true;
   s_settings.show_predictions = true;
   s_settings.animations = true;
-  s_settings.graph_line = false;
+  s_settings.graph_line = PBL_IF_ROUND_ELSE(true, false);
   s_settings.graph_rim = false;
 }
 
@@ -917,7 +917,7 @@ static bool prv_reading_has_dot(int i) {
 
 // Plots history as discrete dots with the in-range band marked by a yellow high
 // line and a red low line, boluses marked on it, then the loop's own predicted
-// curves to the right of a "now" divider. Dots by default. The line is an option, and only
+// curves to the right of a "now" divider. Dots or a line, by setting. The line only
 // ever joins neighbouring readings: gaps in CGM data are common and a line across one
 // would invent readings.
 static void draw_graph(GContext *ctx, GRect box) {
@@ -2358,7 +2358,8 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     { MESSAGE_KEY_CFG_SHOW_BOLUSES, &s_settings.show_boluses },
     { MESSAGE_KEY_CFG_SHOW_PREDICTIONS, &s_settings.show_predictions },
     { MESSAGE_KEY_CFG_ANIMATIONS, &s_settings.animations },
-    { MESSAGE_KEY_CFG_GRAPH_LINE, &s_settings.graph_line },
+    // Its own key on round, where the default differs: see config.js.
+    { PBL_IF_ROUND_ELSE(MESSAGE_KEY_CFG_GRAPH_LINE_ROUND, MESSAGE_KEY_CFG_GRAPH_LINE), &s_settings.graph_line },
     { MESSAGE_KEY_CFG_GRAPH_RIM, &s_settings.graph_rim },
   };
   for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {

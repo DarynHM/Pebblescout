@@ -84,8 +84,9 @@ deliberate divergence and should be recorded on both branches. New here: 38 `STA
 Clay dictionary before sending, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, default on), 63 `CFG_GRAPH_LINE` and 64 `CFG_GRAPH_RIM` (default
-off; the line only ever joins neighbouring buckets, never across a gap). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+`CFG_ANIMATIONS` (`Settings.animations`, default on), 64 `CFG_GRAPH_LINE` (default
+off), 65 `CFG_GRAPH_LINE_ROUND` (the same switch on a round watch, default on) and 66 `CFG_GRAPH_RIM` (default off).
+The line only ever joins neighbouring buckets, never across a gap. 63 is `CFG_UP_GOES_BACK`, in a separate pull request. 61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
@@ -130,6 +131,9 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 - **`clay-settings` in localStorage is the only store for the URL and token.** `autoHandleEvents`
   is off; `index.js` handles `showConfiguration`/`webviewclosed` itself. Turning it back on would
   send the token to the watch.
+- **The page differs by watch** (`capabilities: ['ROUND']` / `['NOT_ROUND']` in `config.js`). Clay throws on that
+  when no watch is known, and stores only the keys that were on the page, so `index.js` supplies a watch and
+  puts the other watch's saved values back.
 - **Clay display defaults are duplicated**: `defaultValue` in `config.js` and
   `prv_default_settings()` in `main.c`.
 - **Never log a request URL in the JS** — it carries the token as `?token=`.
