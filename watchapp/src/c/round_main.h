@@ -1,215 +1,25 @@
 // The main screen on a round display (gabbro, 260x260). Included by main.c, so it
-// shares that file's state, formatting and drawing helpers; only the layout is here.
+// shares that file's state, formatting, graph and drawing helpers; only the layout
+// is here.
 //
-// The graph is bent round the rim: time runs clockwise from lower left to lower
-// right, and a higher glucose sits further from the centre. The same two hours
-// that get 200 px on a rectangle get about 440 px this way, and the middle, where a
-// circle has room, is left for the reading. The rows go in the opening at the
-// bottom.
+// The circle is widest across the middle, so the graph goes there, wider than on the
+// rectangular screen. The reading is centred above it and the rows below, each no
+// wider than the circle is at that height.
 //
-// The safety rules are the rectangular screen's: gaps stay gaps, a forecast is
-// smaller and past a divider, and a stale reading is grey and says STALE.
+// The safety rules are the rectangular screen's: a stale reading is grey and says
+// STALE, and a failed fetch always says why.
 
 #pragma once
 
-// The graph's sweep, in degrees clockwise from the top.
-#define DIAL_START_DEG (-120)
-#define DIAL_SWEEP_DEG 240
-#define DIAL_OUTER_R 124    // the highest glucose
-#define DIAL_IOB_IN_R 62    // the insulin ring: its inner edge...
-#define DIAL_IOB_H 13       // ...and depth
-#define DIAL_IOB_GAP 6
-
-typedef struct {
-  GPoint c;
-  int slots;
-  int inner_r;
-  int min_mgdl;
-  int span;
-} Dial;
-
-static int32_t dial_angle(const Dial *d, int slot) {
-  // Half a slot of margin at each end, so the end dots are not on the edge.
-  return DEG_TO_TRIGANGLE(DIAL_START_DEG) +
-         (int32_t)(((2 * slot + 1) * (int32_t)DEG_TO_TRIGANGLE(DIAL_SWEEP_DEG)) / (2 * d->slots));
-}
-
-static int dial_radius(const Dial *d, int mgdl) {
-  return d->inner_r + ((mgdl - d->min_mgdl) * (DIAL_OUTER_R - d->inner_r)) / d->span;
-}
-
-static GRect dial_square(GPoint c, int r) {
-  return GRect(c.x - r, c.y - r, 2 * r + 1, 2 * r + 1);
-}
-
-static void dial_arc(GContext *ctx, const Dial *d, int r, GColor colour) {
-  graphics_context_set_stroke_color(ctx, colour);
-  graphics_draw_arc(ctx, dial_square(d->c, r), GOvalScaleModeFitCircle,
-                    DEG_TO_TRIGANGLE(DIAL_START_DEG),
-                    DEG_TO_TRIGANGLE(DIAL_START_DEG + DIAL_SWEEP_DEG));
-}
-
-// A triangle on the ray at `angle`, its tip at radius r, widening outwards when
-// h is positive and inwards when it is negative.
-static void dial_triangle(GContext *ctx, const Dial *d, int32_t angle, int r, int half_w, int h,
-                          GColor colour) {
-  const GPoint base = polar(d->c, r + h, angle);
-  GPoint points[3] = { polar(d->c, r, angle), polar(base, half_w, angle - TRIG_MAX_ANGLE / 4),
-                       polar(base, half_w, angle + TRIG_MAX_ANGLE / 4) };
-  GPath path = { .num_points = 3, .points = points };
-  graphics_context_set_fill_color(ctx, colour);
-  gpath_draw_filled(ctx, &path);
-}
-
-static void dial_widen(const uint8_t *buckets, int len, int *lo, int *hi) {
-  for (int i = 0; i < len; i++) {
-    if (buckets[i] == 0) continue;
-    const int v = buckets[i] * 2;
-    if (v < *lo) *lo = v;
-    if (v > *hi) *hi = v;
-  }
-}
-
-static void dial_forecast(GContext *ctx, const Dial *d, const uint8_t *buckets, int len,
-                          GColor colour) {
-  graphics_context_set_fill_color(ctx, colour);
-  for (int i = 0; i < len; i++) {
-    if (buckets[i] == 0) continue;
-    graphics_fill_circle(ctx, polar(d->c, dial_radius(d, buckets[i] * 2),
-                                    dial_angle(d, s_snap.history_len + i)), 1);
-  }
-}
-
-// Insulin on board, as blocks round the inside of the graph, on the same time scale.
-static void dial_insulin(GContext *ctx, const Dial *d) {
-  int max_x10 = 10;  // never scaled to less than 1.00U, as on the rectangular graph
-  int min_x10 = 0;
-  for (int i = 0; i < s_snap.iob_history_len; i++) {
-    if (s_snap.iob_history[i] == 0) continue;
-    const int v = (int)s_snap.iob_history[i] - IOB_BYTE_OFFSET;
-    if (v > max_x10) max_x10 = v;
-    if (v < min_x10) min_x10 = v;
-  }
-  const int span = max_x10 - min_x10;
-  const int zero_r = DIAL_IOB_IN_R + (-min_x10 * DIAL_IOB_H) / span;
-  const int32_t half = DEG_TO_TRIGANGLE(DIAL_SWEEP_DEG) / d->slots / 3;
-  graphics_context_set_fill_color(ctx, GColorTiffanyBlue);
-  for (int i = 0; i < s_snap.iob_history_len; i++) {
-    if (s_snap.iob_history[i] == 0) continue;
-    const int v = (int)s_snap.iob_history[i] - IOB_BYTE_OFFSET;
-    const int r = DIAL_IOB_IN_R + ((v - min_x10) * DIAL_IOB_H) / span;
-    const int outer = r > zero_r ? r : zero_r;
-    int depth = r > zero_r ? r - zero_r : zero_r - r;
-    if (depth < 1) depth = 1;  // zero IOB still shows, unlike no reading
-    const int32_t a = dial_angle(d, i);
-    graphics_fill_radial(ctx, dial_square(d->c, outer), GOvalScaleModeFitCircle, depth,
-                         a - half, a + half);
-  }
-}
-
-static void draw_dial(GContext *ctx, GPoint c) {
-  const int iob_len = s_settings.show_predictions ? s_snap.pred_iob_len : 0;
-  const int uam_len = s_settings.show_predictions ? s_snap.pred_uam_len : 0;
-  const int future = iob_len > uam_len ? iob_len : uam_len;
-
-  bool insulin = false;
-  for (int i = 0; i < s_snap.iob_history_len; i++) insulin |= s_snap.iob_history[i] != 0;
-  insulin = insulin && s_settings.show_insulin;
-
-  Dial d = { .c = c, .slots = s_snap.history_len + future };
-  if (d.slots < 2) d.slots = 2;
-  d.inner_r = DIAL_IOB_IN_R + (insulin ? DIAL_IOB_H + DIAL_IOB_GAP : 4);
-
-  int lo = s_snap.low_mgdl - 30;
-  int hi = s_snap.high_mgdl + 40;
-  dial_widen(s_snap.history, s_snap.history_len, &lo, &hi);
-  dial_widen(s_snap.pred_iob, iob_len, &lo, &hi);
-  dial_widen(s_snap.pred_uam, uam_len, &lo, &hi);
-  if (lo < 0) lo = 0;
-  d.min_mgdl = lo;
-  d.span = hi - lo < 20 ? 20 : hi - lo;
-
-  dial_arc(ctx, &d, dial_radius(&d, s_snap.high_mgdl), GColorYellow);
-  dial_arc(ctx, &d, dial_radius(&d, s_snap.low_mgdl), GColorRed);
-
-  if (s_snap.history_len <= 0 && future <= 0) {
-    draw_text(ctx, "collecting history...", fonts_get_system_font(FONT_KEY_GOTHIC_14),
-              GRect(c.x - 60, 32, 120, 18), GColorLightGray, GTextAlignmentCenter);
-    return;
-  }
-
-  if (insulin) dial_insulin(ctx, &d);
-
-  if (future > 0) {
-    const int32_t a = (dial_angle(&d, s_snap.history_len - 1) + dial_angle(&d, s_snap.history_len)) / 2;
-    graphics_context_set_stroke_color(ctx, GColorLightGray);
-    graphics_draw_line(ctx, polar(c, DIAL_IOB_IN_R, a), polar(c, DIAL_OUTER_R + 4, a));
-    dial_forecast(ctx, &d, s_snap.pred_iob, iob_len, GColorPictonBlue);
-    dial_forecast(ctx, &d, s_snap.pred_uam, uam_len, GColorMagenta);
-  }
-
-  for (int i = 0; i < s_snap.history_len; i++) {
-    if (s_snap.history[i] == 0) continue;  // gap, draw nothing
-    const int v = s_snap.history[i] * 2;
-    graphics_context_set_fill_color(ctx, colour_for_bg(v));
-    graphics_fill_circle(ctx, polar(c, dial_radius(&d, v), dial_angle(&d, i)), 3);
-  }
-
-  if (tween_running(TW_PULSE)) {
-    for (int i = s_snap.history_len - 1; i >= 0 && i >= s_snap.history_len - 2; i--) {
-      if (s_snap.history[i] == 0) continue;
-      const int v = s_snap.history[i] * 2;
-      graphics_context_set_stroke_color(
-          ctx, tween_scaled(TW_PULSE, 100) < 50 ? colour_for_bg(v) : GColorDarkGray);
-      graphics_draw_circle(ctx, polar(c, dial_radius(&d, v), dial_angle(&d, i)),
-                           4 + tween_scaled(TW_PULSE, 10));
-      break;
-    }
-  }
-
-  if (s_settings.show_boluses) {
-    for (int i = 0; i < s_tx.smb_len && i < s_snap.history_len; i++) {
-      if (s_tx.smb[i]) dial_triangle(ctx, &d, dial_angle(&d, i), d.inner_r + 5, 3, -6, BOLUS_COLOUR);
-    }
-    GFont f14 = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-    int last = -10;
-    for (int i = 0; i < s_tx.bolus_len && i < s_snap.history_len; i++) {
-      if (s_tx.bolus[i] == 0) continue;
-      // On the reading in this bucket or the nearest beside it, else mid-plot.
-      int r = (d.inner_r + DIAL_OUTER_R) / 2;
-      for (int k = 0; k <= 2; k++) {
-        int pick = -1;
-        if (i - k >= 0 && s_snap.history[i - k]) pick = i - k;
-        else if (i + k < s_snap.history_len && s_snap.history[i + k]) pick = i + k;
-        if (pick >= 0) {
-          r = dial_radius(&d, s_snap.history[pick] * 2) + 5;
-          break;
-        }
-      }
-      if (r > DIAL_OUTER_R - 5) r = DIAL_OUTER_R - 5;
-      const int32_t a = dial_angle(&d, i);
-      dial_triangle(ctx, &d, a, r, 4, 7, BOLUS_COLOUR);
-      // The amount goes inside the curve, where the rim cannot cut it off, unless the
-      // curve is so low that it would land on the insulin.
-      if (i - last >= 2) {
-        static char amount[8];
-        snprintf(amount, sizeof(amount), "%d.%d", s_tx.bolus[i] / 10, s_tx.bolus[i] % 10);
-        const GPoint at = polar(c, r - 19 >= d.inner_r ? r - 19 : r + 17, a);
-        draw_text(ctx, amount, f14, GRect(at.x - 14, at.y - 10, 28, 16), BOLUS_COLOUR,
-                  GTextAlignmentCenter);
-        last = i;
-      }
-    }
-  }
-
-  // Wipe-in: sweeps round like a hand.
-  if (tween_running(TW_REVEAL)) {
-    const int32_t from = DEG_TO_TRIGANGLE(DIAL_START_DEG) +
-                         tween_scaled(TW_REVEAL, DEG_TO_TRIGANGLE(DIAL_SWEEP_DEG));
-    graphics_context_set_fill_color(ctx, GColorBlack);
-    graphics_fill_radial(ctx, dial_square(c, 130), GOvalScaleModeFitCircle, 130 - DIAL_IOB_IN_R,
-                         from, DEG_TO_TRIGANGLE(DIAL_START_DEG + DIAL_SWEEP_DEG + 3));
-  }
+// Half the width of the display's circle over the whole of y0..y1.
+static int round_half_width(GRect bounds, int y0, int y1) {
+  const int r = bounds.size.h / 2;
+  const int a = y0 < r ? r - y0 : y0 - r;
+  const int b = y1 < r ? r - y1 : y1 - r;
+  const int dy = a > b ? a : b;
+  int half = r;
+  while (half > 0 && half * half + dy * dy > r * r) half--;
+  return half;
 }
 
 // Up to three texts set side by side and centred together, since a round row has
@@ -252,9 +62,9 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   GFont f24b = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
 
-  if (!big) draw_dial(ctx, c);
-
   // --- The reading ----------------------------------------------------------
+  const GColor delta_colour = stale ? GColorDarkGray : GColorWhite;
+  const GColor age_colour = stale ? GColorRed : GColorLightGray;
   static char value_buf[12], delta_buf[12], mins[12], age_buf[16];
   const GColor value_colour = stale ? GColorLightGray : colour_for_bg(s_snap.bg_mgdl);
   format_value(value_buf, sizeof(value_buf), s_snap.bg_mgdl, mmol);
@@ -266,7 +76,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   format_minutes(mins, sizeof(mins), age_seconds);
   snprintf(age_buf, sizeof(age_buf), "%s%s", stale ? "STALE" : mins, s_from_cache ? " ." : "");
 
-  if (s_settings.show_time) draw_time_bar_at(ctx, bounds.size.w, big ? 14 : c.y - 58);
+  if (s_settings.show_time) draw_time_bar_at(ctx, bounds.size.w, big ? 14 : TIME_BAR_Y);
   if (big) {
     const GRect area = GRect(c.x - 98, 40, 196, 92);
     const GSize size = big_text_size(value_buf, area.size);
@@ -274,24 +84,65 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
                   GRect(c.x - size.w / 2, area.origin.y + (area.size.h - size.h) / 2,
                         size.w, size.h),
                   value_colour);
+
+    // The arrow and the change, centred together under the value.
+    const int line_y = c.y + 4;
+    const int delta_w = measure_w(delta_buf, f24b, 80);
+    const int x = c.x - (28 + 6 + delta_w) / 2;
+    draw_trend_arrow(ctx, prv_nudged(GPoint(x + 14, line_y + 17)), s_snap.trend, value_colour);
+    draw_text(ctx, delta_buf, f24b, GRect(x + 34, line_y, delta_w + 4, 30), delta_colour,
+              GTextAlignmentLeft);
+    draw_text(ctx, age_buf, f18b, GRect(c.x - 40, line_y + 25, 80, 22), age_colour,
+              GTextAlignmentCenter);
   } else {
-    draw_text(ctx, value_buf, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD),
-              GRect(c.x - 62, c.y - 46, 124, 50), value_colour, GTextAlignmentCenter);
+    // Value, arrow and change on one line, centred, in the largest type for the change
+    // that fits. The age goes under them.
+    GFont value_font = fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
+    GFont fonts[3] = { fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD), f24b, f18b };
+    const int font_h[3] = { 30, 26, 20 };
+    const int value_y = 20;
+    const int max_w = 2 * round_half_width(bounds, value_y + 14, value_y + 44) - 8;
+    const int value_w = measure_w(value_buf, value_font, 200);
+    int pick = 0, delta_w = 0, total = 0;
+    for (; pick < 3; pick++) {
+      delta_w = measure_w(delta_buf, fonts[pick], 100);
+      total = value_w + 8 + 28 + 6 + delta_w;
+      if (total <= max_w || pick == 2) break;
+    }
+    int x = c.x - total / 2;
+    draw_text(ctx, value_buf, value_font, GRect(x, value_y, value_w + 4, 50), value_colour,
+              GTextAlignmentLeft);
+    x += value_w + 8;
+    draw_trend_arrow(ctx, prv_nudged(GPoint(x + 14, value_y + 25)), s_snap.trend, value_colour);
+    x += 28 + 6;
+    draw_text(ctx, delta_buf, fonts[pick],
+              GRect(x, value_y + (50 - font_h[pick]) / 2, delta_w + 4, font_h[pick] + 4), delta_colour,
+              GTextAlignmentLeft);
+    draw_text(ctx, age_buf, f18b, GRect(c.x - 50, value_y + 44, 100, 22), age_colour,
+              GTextAlignmentCenter);
   }
 
-  // The arrow and the change, centred together under the value.
-  const int line_y = big ? c.y + 4 : c.y - 1;
-  const int delta_w = measure_w(delta_buf, f24b, 80);
-  const int x = c.x - (28 + 6 + delta_w) / 2;
-  draw_trend_arrow(ctx, prv_nudged(GPoint(x + 14, line_y + 17)), s_snap.trend, value_colour);
-  draw_text(ctx, delta_buf, f24b, GRect(x + 34, line_y, delta_w + 4, 30),
-            stale ? GColorDarkGray : GColorWhite, GTextAlignmentLeft);
-  draw_text(ctx, age_buf, f18b, GRect(c.x - 40, line_y + 25, 80, 22),
-            stale ? GColorRed : GColorLightGray, GTextAlignmentCenter);
-
-  // --- The opening at the bottom ----------------------------------------------
-  // The circle narrows downwards, so the longest line is highest.
+  // --- The rows, and the graph above them --------------------------------------
+  // The circle narrows downwards, so the longest row is highest. A hidden row's height
+  // goes to the graph, up to where the circle gets too narrow for the row left.
   int y = c.y + 48;
+  if (!big) {
+    const int rows_h = (s_settings.show_treatment_row ? 20 : 0) + (has_status ? 18 : 0) +
+                       (s_settings.show_loop_row ? 20 : 0) +
+                       (s_settings.show_pump && !has_status ? 18 : 0);
+    y = 236 - rows_h;
+    if (y > 198) y = rows_h ? 198 : 206;
+
+    const int graph_top = 88;
+    const int graph_h = y - 2 - graph_top;
+    const int half = round_half_width(bounds, graph_top, graph_top + graph_h) - 4;
+    draw_graph(ctx, GRect(c.x - half, graph_top, 2 * half, graph_h));
+    if (tween_running(TW_REVEAL)) {
+      const int edge = c.x - half + tween_scaled(TW_REVEAL, 2 * half);
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_rect(ctx, GRect(edge, graph_top, c.x + half + 1 - edge, graph_h), 0, GCornerNone);
+    }
+  }
   if (s_settings.show_treatment_row) {
     static char iob[16], cob[16], basal[20];
     if (s_snap.has_iob) format_x100(iob, sizeof(iob), s_snap.iob_x100, "U");

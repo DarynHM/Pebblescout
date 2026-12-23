@@ -683,6 +683,7 @@ static void format_x100(char *buf, size_t len, int value_x100, const char *suffi
   snprintf(buf, len, "%s%d.%02d%s", sign, magnitude / 100, magnitude % 100, suffix);
 }
 
+#ifndef PBL_ROUND  // only the details screen shows these
 // Consumable ages: "45m", "20h", "2d 4h". A change logged a few minutes in
 // the future (clock skew; the JS drops anything further out) reads as "0m".
 static void format_age(char *buf, size_t len, int seconds) {
@@ -695,6 +696,7 @@ static void format_age(char *buf, size_t len, int seconds) {
     snprintf(buf, len, "%dd %dh", seconds / 86400, (seconds % 86400) / 3600);
   }
 }
+#endif
 
 static void format_minutes(char *buf, size_t len, int seconds) {
   if (seconds < 0) {
@@ -1145,7 +1147,7 @@ static void draw_graph(GContext *ctx, GRect box) {
 #define TIME_BAR_Y PBL_IF_ROUND_ELSE(8, 0)
 #define CONTENT_TOP PBL_IF_ROUND_ELSE(TIME_BAR_H, s_settings.show_time ? TIME_BAR_H : 0)
 
-// Half the width of the widest row on the round details and list screens. It fits
+// Half the width of a row on the round list screens. It fits
 // between y = 32 and y = 228.
 #define ROUND_HALF_W 84
 
@@ -1658,22 +1660,19 @@ static void draw_section_label(GContext *ctx, const char *text, int y, int w) {
             GColorLightGray, PBL_IF_ROUND_ELSE(GTextAlignmentRight, GTextAlignmentLeft));
 }
 
+// The round version has no details screen: it goes from the main screen straight to
+// the insulin list.
+#ifndef PBL_ROUND
+
 // One labelled value: small grey label over a larger value, in the left or
 // right column.
 static void draw_cell(GContext *ctx, int col, int y, const char *label, const char *value,
                       GColor colour) {
-#ifdef PBL_ROUND
-  // Centred in two columns either side of the middle.
-  const int x = PBL_DISPLAY_WIDTH / 2 + (col == 0 ? -DETAIL_COL_W + 2 : -2);
-  const GTextAlignment align = GTextAlignmentCenter;
-#else
   const int x = col == 0 ? 4 : 4 + DETAIL_COL_W + 4;
-  const GTextAlignment align = GTextAlignmentLeft;
-#endif
   draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-            GRect(x, y, DETAIL_COL_W, 16), GColorLightGray, align);
+            GRect(x, y, DETAIL_COL_W, 16), GColorLightGray, GTextAlignmentLeft);
   draw_text(ctx, value, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-            GRect(x, y + 11, DETAIL_COL_W, 22), colour, align);
+            GRect(x, y + 11, DETAIL_COL_W, 22), colour, GTextAlignmentLeft);
 }
 
 static void draw_age_cell(GContext *ctx, int col, int y, const char *label, int32_t epoch,
@@ -1693,36 +1692,6 @@ static void draw_age_cell(GContext *ctx, int col, int y, const char *label, int3
   draw_cell(ctx, col, y, label, buf, colour);
 }
 
-#ifdef PBL_ROUND
-// How far a consumable is towards its urgent age, up one side of the rim, with a
-// notch where the warning starts. Only for the two that have such an age.
-static void draw_age_arc(GContext *ctx, GRect bounds, bool left, int32_t epoch, int warn_h,
-                         int urgent_h) {
-  if (epoch <= 0) return;
-  const int from = left ? 235 : 125;  // degrees clockwise from the top
-  const int sweep = left ? 70 : -70;
-  const int age = (int)(time(NULL) - (time_t)epoch);
-  int deg = age <= 0 ? 0 : (age / 60 * 70) / (urgent_h * 60);
-  if (deg > 70) deg = 70;
-  if (deg < 1) deg = 1;
-  const int end = left ? from + deg : from - deg;
-  const int notch = from + (sweep * warn_h) / urgent_h;
-  const GColor colour = age >= urgent_h * 3600 ? GColorRed
-                        : (age >= warn_h * 3600 ? GColorChromeYellow : GColorWhite);
-  const GRect rim = grect_inset(bounds, GEdgeInsets(3));
-  graphics_context_set_fill_color(ctx, GColorDarkGray);
-  graphics_fill_radial(ctx, rim, GOvalScaleModeFitCircle, 5,
-                       DEG_TO_TRIGANGLE(left ? from : from + sweep),
-                       DEG_TO_TRIGANGLE(left ? from + sweep : from));
-  graphics_context_set_fill_color(ctx, colour);
-  graphics_fill_radial(ctx, rim, GOvalScaleModeFitCircle, 5, DEG_TO_TRIGANGLE(left ? from : end),
-                       DEG_TO_TRIGANGLE(left ? end : from));
-  graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_radial(ctx, rim, GOvalScaleModeFitCircle, 5, DEG_TO_TRIGANGLE(notch - 1),
-                       DEG_TO_TRIGANGLE(notch + 1));
-}
-#endif
-
 static void draw_details(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
   const int w = bounds.size.w;
@@ -1736,7 +1705,7 @@ static void draw_details(Layer *layer, GContext *ctx) {
 
   const bool mmol = prv_use_mmol();
   const time_t now = time(NULL);
-  const int top = CONTENT_TOP;
+  const int top = s_settings.show_time ? TIME_BAR_H : 0;
   if (s_settings.show_time) draw_time_bar(ctx, w);
 
   // --- Loop --------------------------------------------------------------------
@@ -1761,8 +1730,7 @@ static void draw_details(Layer *layer, GContext *ctx) {
     snprintf(loop_age_buf, sizeof(loop_age_buf), "No loop data");
   }
   draw_text(ctx, loop_age_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-            GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), y, w / 2 - 4, 16), loop_age_colour,
-            PBL_IF_ROUND_ELSE(GTextAlignmentLeft, GTextAlignmentRight));
+            GRect(w / 2, y, w / 2 - 4, 16), loop_age_colour, GTextAlignmentRight);
   y += 16;
 
   const GColor value_colour = loop_stale ? GColorLightGray : GColorWhite;
@@ -1818,46 +1786,34 @@ static void draw_details(Layer *layer, GContext *ctx) {
   if (s_det.reason[0] != '\0') {
     draw_text(ctx, s_det.reason, fonts_get_system_font(FONT_KEY_GOTHIC_14),
               GRect(4, y, w - 8, 16), loop_stale ? GColorDarkGray : GColorLightGray,
-              PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
+              GTextAlignmentLeft);
   }
   y += 18;
 
   graphics_context_set_stroke_color(ctx, GColorDarkGray);
-  const int rule_x = PBL_IF_ROUND_ELSE(w / 2 - ROUND_HALF_W, 0);
-  graphics_draw_line(ctx, GPoint(rule_x, y + 1), GPoint(w - rule_x, y + 1));
+  graphics_draw_line(ctx, GPoint(0, y + 1), GPoint(w, y + 1));
   y += 2;
 
   // --- Site ages -----------------------------------------------------------------
   // Absolute epochs, so these stay right however old the last message is.
-#ifdef PBL_ROUND
-  y += 4;  // no room for a heading; the labels say what these are
-  draw_age_arc(ctx, bounds, true, s_det.cage, CAGE_WARN_H, CAGE_URGENT_H);
-  draw_age_arc(ctx, bounds, false, s_det.iage, IAGE_WARN_H, IAGE_URGENT_H);
-#else
   draw_section_label(ctx, "SITE", y, w);
   y += 16;
-#endif
   static char cage_buf[12], sage_buf[12], iage_buf[12], bage_buf[12];
   draw_age_cell(ctx, 0, y, "Cannula", s_det.cage, CAGE_WARN_H, CAGE_URGENT_H,
                 cage_buf, sizeof(cage_buf));
-  // Round: insulin on the right, beside its arc, and the sensor under the cannula.
-  const int y2 = y + 34;
-  draw_age_cell(ctx, PBL_IF_ROUND_ELSE(0, 1), PBL_IF_ROUND_ELSE(y2, y), "Sensor", s_det.sage, 0, 0,
-                sage_buf, sizeof(sage_buf));
-  draw_age_cell(ctx, PBL_IF_ROUND_ELSE(1, 0), PBL_IF_ROUND_ELSE(y, y2), "Insulin", s_det.iage,
-                IAGE_WARN_H, IAGE_URGENT_H, iage_buf, sizeof(iage_buf));
-  y = y2;
+  draw_age_cell(ctx, 1, y, "Sensor", s_det.sage, 0, 0, sage_buf, sizeof(sage_buf));
+  y += 34;
+  draw_age_cell(ctx, 0, y, "Insulin", s_det.iage, IAGE_WARN_H, IAGE_URGENT_H,
+                iage_buf, sizeof(iage_buf));
   draw_age_cell(ctx, 1, y, "Pump battery", s_det.bage, 0, 0, bage_buf, sizeof(bage_buf));
 
   // A failing fetch shows here too: everything above is ageing.
   if (s_status_text[0] != '\0') {
-    const int footer_y = bounds.size.h - PBL_IF_ROUND_ELSE(54, 22);
-    const int inset = PBL_IF_ROUND_ELSE(w / 2 - ROUND_HALF_W, 0);
+    const int footer_y = bounds.size.h - 22;
     graphics_context_set_stroke_color(ctx, GColorDarkGray);
-    graphics_draw_line(ctx, GPoint(inset, footer_y), GPoint(w - inset, footer_y));
+    graphics_draw_line(ctx, GPoint(0, footer_y), GPoint(w, footer_y));
     draw_text(ctx, s_status_text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-              GRect(inset + 4, footer_y + 2, w - 2 * inset - 8, 18), STATUS_COLOUR,
-              GTextAlignmentCenter);
+              GRect(4, footer_y + 2, w - 8, 18), STATUS_COLOUR, GTextAlignmentCenter);
   }
 }
 
@@ -1866,6 +1822,8 @@ static void details_update_proc(Layer *layer, GContext *ctx) {
   draw_hints(ctx, layer_get_bounds(layer), true, true, false, false);
   draw_pull(ctx, layer_get_bounds(layer));
 }
+
+#endif  // !PBL_ROUND
 
 // ---------------------------------------------------------------------------
 // List screens: last day's boluses, last day's carbs
@@ -2892,13 +2850,13 @@ static int prv_top_list(void) {
   return -1;
 }
 
-// Screens run main -> details -> boluses -> carbs -> readings. Forward is swipe left or
+// Screens run main -> details (not on round) -> boluses -> carbs -> readings. Forward is swipe left or
 // DOWN; back is swipe right or BACK, and back from the main screen exits.
 static void prv_show_next(void) {
   Window *top = window_stack_get_top_window();
   Window *next = NULL;
   if (top == s_window) {
-    next = s_details_window;
+    next = PBL_IF_ROUND_ELSE(s_list_window[LIST_BOLUS], s_details_window);
   } else if (top == s_details_window) {
     next = s_list_window[LIST_BOLUS];
   } else if (top == s_list_window[LIST_BOLUS]) {
@@ -2937,7 +2895,7 @@ static uint32_t prv_now_ms(void) {
 static bool prv_pull_allowed(void) {
   if (s_pull == PULL_LOADING) return false;
   Window *top = window_stack_get_top_window();
-  if (top == s_window || top == s_details_window) return true;
+  if (top == s_window || (s_details_window && top == s_details_window)) return true;
   const int kind = prv_top_list();
   return kind >= 0 && s_list_page[kind] == 0;
 }
@@ -3064,6 +3022,7 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
   window_stack_pop(prv_animations_on());
 }
 
+#ifndef PBL_ROUND
 static void details_click_config_provider(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click_handler);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click_handler);
@@ -3078,6 +3037,7 @@ static void details_window_load(Window *window) {
 static void details_window_unload(Window *window) {
   s_details_layer = NULL;
 }
+#endif
 
 static void list_up_handler(ClickRecognizerRef recognizer, void *context) {
   if (prv_top_list() >= 0) prv_list_scroll((ListKind)prv_top_list(), -1);
@@ -3149,6 +3109,7 @@ static void init(void) {
   });
   window_stack_push(s_window, prv_animations_on());
 
+#ifndef PBL_ROUND
   s_details_window = window_create();
   window_set_background_color(s_details_window, GColorBlack);
   window_set_click_config_provider(s_details_window, details_click_config_provider);
@@ -3156,6 +3117,7 @@ static void init(void) {
     .load = details_window_load,
     .unload = details_window_unload,
   });
+#endif
 
   for (int i = 0; i < LIST_KINDS; i++) {
     s_list_window[i] = window_create();
@@ -3220,7 +3182,7 @@ static void deinit(void) {
     app_timer_cancel(s_age_timer);
   }
   for (int i = 0; i < LIST_KINDS; i++) window_destroy(s_list_window[i]);
-  window_destroy(s_details_window);
+  if (s_details_window) window_destroy(s_details_window);
   window_destroy(s_window);
 }
 

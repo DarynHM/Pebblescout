@@ -17,40 +17,39 @@ own. Screenshots are uploaded per watch.
 
 ## The main screen
 
-![A straight port beside the round design](round/port-vs-round.png)
+![A straight port beside the round layout](round/port-vs-round.png)
 
-Left, today's layout on the round screen: the reading itself is cut off. Right, the prototype.
+Left, the Time 2 layout on the round screen: the reading itself is cut off. Right, the round layout.
 
-- **The graph runs round the rim.** Time goes clockwise, and higher glucose is further out. At mid-height
-  the arc is about 440 px long, against 200 px across the Time 2, so the dots are bigger and further apart.
-  It is shallower, though: about 43 px with the insulin ring showing.
-- **Insulin on board is a ring inside it**, on the same time scale.
-- **The reading is in the middle**, with trend, change and age under it.
-- **The rows sit in the opening at the bottom**, longest first, as the circle narrows.
+- **The graph is the Time 2's**, drawn by the same code, across the middle where the circle is widest: about
+  236 px, against 200 on the Time 2.
+- **The reading is centred above it**, with the trend and change beside it and the age under it.
+- **The rows are centred below it.** A hidden row's height goes to the graph, up to where the circle gets too
+  narrow for the rows left.
 - **With the graph off**, the glucose value fills the width of the circle.
-- The graph wipes in by sweeping round like a hand.
 
 The safety rules are unchanged: gaps stay gaps, forecasts are past a divider, an old reading is grey and
 says `STALE`, and a failed fetch always says why.
 
-![Low, high, stale, mmol/L, glucose only, widest values, graph off, waiting](round/states.png)
+![Low, high, stale, mmol/L, glucose only, widest values, rows hidden, graph off](round/states.png)
+
+An earlier version bent the graph round the rim; it is in this branch's history at `a0ef9c4`.
 
 ## The other screens
 
-![Details, insulin, carbs and readings](round/other-screens.png)
+![Insulin, carbs and readings](round/other-screens.png)
 
-- **Details:** the figures are centred in two columns. The rim shows how far the cannula (left) and the
-  insulin (right) are towards 72 hours, with a notch at 48. The sensor and pump battery get no arc, as their
-  lifetimes vary.
+- **There is no details screen on round.** Swiping left from the main screen goes to the insulin list.
 - **Lists:** every row is as wide as the circle allows at the first and last row, so none is cut off. A long
   list shows its page as a mark on the rim.
 
 ## How it fits the code
 
-`src/c/round_main.h` holds the round main screen. `main.c` includes it only for round watches and calls it
-from `draw_main`. The details and list screens are the same code on both watches, with round positions
-chosen by `PBL_IF_ROUND_ELSE`. Nothing in `src/pkjs`, `src/plugin` or the wire protocol changes. On the Time 2,
-every screen was compared before and after: below the clock, only times of day differ.
+`src/c/round_main.h` holds the layout of the round main screen. `main.c` includes it only for round watches
+and calls it from `draw_main`; it calls `draw_graph` like the Time 2 does. The lists are the same code on both
+watches, with round positions chosen by `PBL_IF_ROUND_ELSE`. Nothing in `src/pkjs`, `src/plugin` or the wire
+protocol changes. On the Time 2, every screen was compared before and after: below the clock, only times of
+day differ.
 
 ## Still to do
 
