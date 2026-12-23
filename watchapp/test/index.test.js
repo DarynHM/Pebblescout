@@ -580,6 +580,14 @@ test('each watch gets the settings that apply to it, with the line on by default
   assert.deepEqual(openedPage(null).defaults, time2);
 });
 
+test('the beta warning is on the page of a round watch only', function () {
+  var warnings = require('../src/pkjs/config').filter(function (item) {
+    return item.items && item.items[0].defaultValue === 'Beta on Round 2';
+  });
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(warnings[0].capabilities, ['ROUND']);
+});
+
 test('saving on one watch keeps what was saved for the other', function () {
   var page = openedPage({ platform: 'emery', firmware: { major: 4, minor: 0 } }, { CFG_GRAPH_LINE_ROUND: false, CFG_GRAPH_RIM: true, CFG_GRAPH_LINE: false });
   assert.deepEqual(page.save({ CFG_GRAPH_LINE: true }), { CFG_GRAPH_LINE: true, CFG_GRAPH_LINE_ROUND: false, CFG_GRAPH_RIM: true });

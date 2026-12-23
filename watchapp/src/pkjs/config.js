@@ -20,6 +20,19 @@ module.exports = [
   },
 
   {
+    // Until someone has used it on a real Round 2.
+    type: 'section',
+    capabilities: ['ROUND'],
+    items: [
+      { type: 'heading', defaultValue: 'Beta on Round 2' },
+      {
+        type: 'text',
+        defaultValue: 'Not yet tested on a real watch: report problems at github.com/DarynHM/Pebblescout/issues',
+      },
+    ],
+  },
+
+  {
     type: 'section',
     items: [
       { type: 'heading', defaultValue: 'Nightscout' },

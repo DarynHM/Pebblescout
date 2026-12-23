@@ -79,5 +79,6 @@ needs `libsdl2-2.0-0 libglib2.0-0 libpixman-1-0 zlib1g libsndio7.0`; Ubuntu 22.0
 
 ![The settings page on round, left, and on the Time 2, right](round/settings.png)
 
-Each watch gets only the settings that apply to it. The other pictures in this file were taken with dots,
+Each watch gets only the settings that apply to it. On round the page opens with a beta warning,
+to come out once testers have used it on a real Round 2. The other pictures in this file were taken with dots,
 before the line became the default on round.
