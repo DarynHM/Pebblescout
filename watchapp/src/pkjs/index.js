@@ -62,6 +62,55 @@ function nsConfig() {
   };
 }
 
+// The saved settings the watch uses. A list of what to send rather than of what
+// to leave out, so the URL and token can never be on it by oversight; the range
+// is not either, because the watch is sent the one it works out to.
+var WATCH_TOGGLES = ['CFG_SHOW_TIME', 'CFG_SHOW_TREATMENT_ROW', 'CFG_SHOW_LOOP_ROW', 'CFG_SHOW_PUMP',
+                     'CFG_SHOW_GRAPH', 'CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS',
+                     'CFG_ANIMATIONS'];
+// Clay saves a select's value as a string ("0") and a colour as a number.
+var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_COLOR_HIGH'];
+
+// The settings message, or null if nothing has been saved yet: the watch then
+// keeps its own defaults.
+function watchSettings() {
+  var s = readClaySettings();
+  var dict = {};
+  var any = false;
+  var i, value;
+  for (i = 0; i < WATCH_TOGGLES.length; i++) {
+    value = s[WATCH_TOGGLES[i]];
+    if (value === undefined || value === null) continue;
+    dict[WATCH_TOGGLES[i]] = value ? 1 : 0;
+    any = true;
+  }
+  for (i = 0; i < WATCH_NUMBERS.length; i++) {
+    value = parseInt(s[WATCH_NUMBERS[i]], 10);
+    if (isNaN(value)) continue;
+    dict[WATCH_NUMBERS[i]] = value;
+    any = true;
+  }
+  return any ? dict : null;
+}
+
+var s_unsentSettings = null;  // the settings message the watch has yet to acknowledge
+
+// Saving can happen while the watchapp is closed or out of range, when every
+// attempt fails. So the settings also go at each start, and again with the
+// watch's next request for as long as it has not acknowledged them.
+function sendSettings() {
+  s_unsentSettings = watchSettings();
+  if (s_unsentSettings) enqueue(s_unsentSettings, false);
+}
+
+function resendSettings() {
+  if (!s_unsentSettings) return;
+  for (var i = 0; i < s_queue.length; i++) {
+    if (s_queue[i].dict === s_unsentSettings) return;
+  }
+  enqueue(s_unsentSettings, false);
+}
+
 Pebble.addEventListener('showConfiguration', function () {
   Pebble.openURL(clay.generateUrl());
 });
@@ -69,23 +118,13 @@ Pebble.addEventListener('showConfiguration', function () {
 Pebble.addEventListener('webviewclosed', function (e) {
   if (!e || !e.response) return;
   var before = nsConfig();
-  var dict;
   try {
-    dict = clay.getSettings(e.response);  // also persists to localStorage
+    clay.getSettings(e.response);  // persists to localStorage, which is read below
   } catch (err) {
     console.log('could not read settings: ' + err.message);
     return;
   }
-  delete dict[messageKeys.CFG_NS_URL];
-  delete dict[messageKeys.CFG_NS_TOKEN];
-  // Used here: the watch is sent the range they work out to.
-  delete dict[messageKeys.CFG_RANGE_LOW];
-  delete dict[messageKeys.CFG_RANGE_HIGH];
-  // Clay sends a select's value as a string ("0"), which the watch would read
-  // as no integer at all, so the units override would never apply.
-  var units = dict[messageKeys.CFG_UNITS];
-  if (typeof units === 'string') dict[messageKeys.CFG_UNITS] = parseInt(units, 10) || 0;
-  enqueue(dict, false);
+  sendSettings();
 
   var after = nsConfig();
   if (after.url !== before.url || after.token !== before.token) {
@@ -160,6 +199,7 @@ function sendNext() {
     clearTimeout(timer);
     s_sending = null;
     if (ok) {
+      if (item.dict === s_unsentSettings) s_unsentSettings = null;
       drop();
       sendNext();
       return;
@@ -170,6 +210,11 @@ function sendNext() {
       drop();
       sendNext();
     } else {
+      if (item.dict === s_unsentSettings) {
+        // A reading does not wait behind settings that are not getting through.
+        drop();
+        s_queue.push(item);
+      }
       setTimeout(sendNext, 1000);
     }
   };
@@ -444,6 +489,7 @@ function refreshAges(client, onChanged) {
 }
 
 Pebble.addEventListener('ready', function () {
+  sendSettings();  // first, so the first reading is drawn the way it was asked for
   fetchNow();
 });
 
@@ -451,6 +497,7 @@ Pebble.addEventListener('appmessage', function (e) {
   var payload = (e && e.payload) || {};
   var request = payload.REQUEST !== undefined ? payload.REQUEST : payload[messageKeys.REQUEST];
   if (request === undefined) return;
+  resendSettings();
 
   // A pull to refresh is someone asking for fresh numbers, so it always goes to
   // Nightscout - replacing a fetch begun before it, whose reading may already

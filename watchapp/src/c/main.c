@@ -2236,6 +2236,7 @@ static void copy_text_tuple(const Tuple *tuple, char *dest, size_t dest_len) {
 // the data messages, so they have to be handled before the BG_MGDL check below
 // rejects the message as dataless.
 static bool handle_settings_message(DictionaryIterator *iter) {
+  const Settings before = s_settings;
   bool changed = false;
   Tuple *t;
 
@@ -2286,7 +2287,8 @@ static bool handle_settings_message(DictionaryIterator *iter) {
   }
 
   if (changed) {
-    prv_save_settings();
+    // The JS repeats the settings at every start: no flash write for the same ones.
+    if (memcmp(&before, &s_settings, sizeof(before)) != 0) prv_save_settings();
     if (!s_settings.animations) {
       // Turned off mid-flourish: finish it now rather than let it play out.
       const TweenId decorative[] = { TW_REVEAL, TW_PULSE, TW_WAIT, TW_LIST, TW_SCROLL, TW_HINT };
@@ -2787,7 +2789,7 @@ static int prv_top_list(void) {
 }
 
 // Screens run main -> details -> boluses -> carbs -> readings. Forward is swipe left or
-// DOWN; back is swipe right or BACK, and back from the main screen exits.
+// DOWN; back is swipe right, UP or BACK, and swipe right or BACK from the main screen exits.
 static void prv_show_next(void) {
   Window *top = window_stack_get_top_window();
   Window *next = NULL;
@@ -2950,8 +2952,8 @@ static void click_config_provider(void *context) {
 #endif
 }
 
-// The secondary screens: BACK keeps its default (pop one screen), SELECT
-// refreshes, DOWN moves on to the next screen.
+// The secondary screens: BACK pops one screen, as UP does (on a list, from its
+// first page), SELECT refreshes, DOWN moves on to the next screen.
 // BACK on a secondary screen, so the pop honours the animations setting; the
 // system's own BACK always slides.
 static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -2961,6 +2963,7 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
 static void details_click_config_provider(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click_handler);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click_handler);
+  window_single_click_subscribe(BUTTON_ID_UP, back_click_handler);
   window_single_click_subscribe(BUTTON_ID_DOWN, next_click_handler);
 }
 
@@ -2973,8 +2976,12 @@ static void details_window_unload(Window *window) {
   s_details_layer = NULL;
 }
 
+// Pages up; at the top of the list, goes back to the previous screen, which is
+// still on the page it was left on.
 static void list_up_handler(ClickRecognizerRef recognizer, void *context) {
-  if (prv_top_list() >= 0) prv_list_scroll((ListKind)prv_top_list(), -1);
+  const int kind = prv_top_list();
+  if (kind >= 0 && prv_list_scroll((ListKind)kind, -1)) return;
+  window_stack_pop(prv_animations_on());
 }
 
 // Pages down; at the end of the list, moves on to the next screen.

@@ -101,7 +101,8 @@ last upload to Nightscout, which it makes each loop run (about every 5 minutes).
 ## Details screen
 
 Swipe left (or press **DOWN**) for a second screen, and again for the insulin, carb and readings lists;
-swipe right or press **BACK** to go back one screen. Swiping right on the main screen closes the app.
+swipe right or press **UP** or **BACK** to go back one screen. Swiping right or pressing **BACK** on
+the main screen closes the app.
 
 - **Loop:** eventual BG, target, autosens ratio, time left on the running temp basal, and the
   loop's ISF / CR / deviation / BGI line - all from the newest devicestatus, greyed together once
@@ -116,7 +117,7 @@ swipe right or press **BACK** to go back one screen. Swiping right on the main s
 Two more screens, one list each: the last 24 hours of insulin entries (up to 24, SMBs included and
 marked `SMB`) and of carbs (up to 12), newest first, with time of day, how long ago, and the
 amount. Current IOB sits at the top of the insulin list, and COB at the top of the carb list. Swipe up/down or press **UP**/**DOWN** to page
-through a long list; **DOWN** on the last page moves to the next screen. Only the first page has
+through a long list; **DOWN** on the last page moves to the next screen, and **UP** on the first to the previous one. Only the first page has
 the title and total line; later pages are rows only. Touching the screen flashes arrows at the
 edges for half a second, one for each way you can swipe from there. "Not available" means
 Nightscout could not be reached for it.
