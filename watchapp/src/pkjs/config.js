@@ -181,9 +181,9 @@ module.exports = [
     items: [
       { type: 'heading', defaultValue: 'Buttons' },
       {
-        messageKey: 'CFG_UP_GOES_BACK',
+        messageKey: 'CFG_BACK_CLOSES',
         type: 'toggle',
-        label: 'UP goes back, BACK closes app',
+        label: 'BACK closes app',
         defaultValue: false,
       },
     ],

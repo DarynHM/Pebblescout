@@ -333,7 +333,7 @@ typedef struct {
   bool show_boluses;
   bool show_predictions;
   bool animations;          // tweens and sliding window transitions
-  bool up_goes_back;        // UP pops a screen, and BACK closes the app from any
+  bool back_closes;         // BACK closes the app from any screen, not just the main one
 } Settings;
 
 static Settings s_settings;
@@ -355,7 +355,7 @@ static void prv_default_settings(void) {
   s_settings.show_boluses = true;
   s_settings.show_predictions = true;
   s_settings.animations = true;
-  s_settings.up_goes_back = false;
+  s_settings.back_closes = false;
 }
 
 static bool prv_animations_on(void) {
@@ -2259,7 +2259,7 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     { MESSAGE_KEY_CFG_SHOW_BOLUSES, &s_settings.show_boluses },
     { MESSAGE_KEY_CFG_SHOW_PREDICTIONS, &s_settings.show_predictions },
     { MESSAGE_KEY_CFG_ANIMATIONS, &s_settings.animations },
-    { MESSAGE_KEY_CFG_UP_GOES_BACK, &s_settings.up_goes_back },
+    { MESSAGE_KEY_CFG_BACK_CLOSES, &s_settings.back_closes },
   };
   for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
     if ((t = dict_find(iter, toggles[i].key))) {
@@ -2792,8 +2792,8 @@ static int prv_top_list(void) {
 }
 
 // Screens run main -> details -> boluses -> carbs -> readings. Forward is swipe left or
-// DOWN; back is swipe right or BACK, and back from the main screen exits. With
-// up_goes_back set, UP goes back instead and BACK exits from every screen.
+// DOWN; back is swipe right, UP or BACK. Swipe right and BACK exit from the main
+// screen, UP never does. With back_closes set, BACK exits from every screen.
 static void prv_show_next(void) {
   Window *top = window_stack_get_top_window();
   Window *next = NULL;
@@ -2956,12 +2956,12 @@ static void click_config_provider(void *context) {
 #endif
 }
 
-// The secondary screens: BACK pops one screen, SELECT refreshes, DOWN moves on
-// to the next screen.
+// The secondary screens: UP (on a list, from its first page) and BACK pop one
+// screen, SELECT refreshes, DOWN moves on to the next screen.
 // BACK on a secondary screen, so the pop honours the animations setting; the
 // system's own BACK always slides.
 static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
-  if (s_settings.up_goes_back) {
+  if (s_settings.back_closes) {
     window_stack_pop_all(prv_animations_on());
   } else {
     window_stack_pop(prv_animations_on());
@@ -2970,7 +2970,7 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
 
 // UP, where there is nothing to page up to.
 static void prev_click_handler(ClickRecognizerRef recognizer, void *context) {
-  if (s_settings.up_goes_back) window_stack_pop(prv_animations_on());
+  window_stack_pop(prv_animations_on());
 }
 
 static void details_click_config_provider(void *context) {
@@ -2989,8 +2989,8 @@ static void details_window_unload(Window *window) {
   s_details_layer = NULL;
 }
 
-// Pages up; at the top of the list, UP goes back if that is set. The previous
-// screen is still on the page it was left on.
+// Pages up; at the top of the list, goes back to the previous screen, which is
+// still on the page it was left on.
 static void list_up_handler(ClickRecognizerRef recognizer, void *context) {
   const int kind = prv_top_list();
   if (kind >= 0 && prv_list_scroll((ListKind)kind, -1)) return;

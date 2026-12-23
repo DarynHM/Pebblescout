@@ -53,7 +53,7 @@ node --test watchapp/test/*.test.js
 in-range → low → high → stale (+status footer) → mmol (no delta, negative IOB) → CGM-only →
 empty; DOWN clears to the waiting screen, a second press adds a status line; long-press SELECT
 toggles the graph; long-press DOWN opens the details screen, where a short DOWN moves on to the
-insulin and carb lists (BACK returns; on a list, UP/DOWN page it); long-press UP steps the
+insulin and carb lists (UP or BACK returns; on a list, UP/DOWN page it first); long-press UP steps the
 pull-to-refresh badge through half-pulled, armed and hidden (there is no touch to drag it), and a
 short UP also answers a pending pull with the tick. The emulator's pypkjs runs the real JS too, so a demo build with no URL
 configured will receive `STATUS_TEXT "Set Nightscout URL"` on top of the demo state — expected.
@@ -82,8 +82,8 @@ deliberate divergence and should be recorded on both branches. New here: 38 `STA
 settings listed in `WATCH_TOGGLES` / `WATCH_NUMBERS`, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, default on) and 63 `CFG_UP_GOES_BACK`
-(`Settings.up_goes_back`, appended last, default off). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+`CFG_ANIMATIONS` (`Settings.animations`, default on) and 63 `CFG_BACK_CLOSES`
+(`Settings.back_closes`, appended last, default off). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
@@ -214,9 +214,9 @@ main (`root_update_proc`) → details (`details_update_proc`: loop decision and 
 boluses → carbs → readings (all three `draw_list`, the window's `ListKind` in its user data). All are created at
 init; `prv_show_next()` pushes the next one on swipe left or DOWN (long DOWN on the main screen in
 demo). Swipe right or BACK pops one screen, and from the main screen exits: the same flow as
-Pebble's own settings, so it stays the default. With `up_goes_back` set, UP pops one screen and BACK
-exits from any. On a list screen, swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the
-last page moves on, and UP on the first goes back only with that setting. Paging is
+Pebble's own settings, so it stays the default. With `back_closes` set, BACK exits from
+any. UP pops one screen either way, but never exits. On a list screen, swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the
+last page moves on, and UP on the first goes back. Paging is
 by page index (`s_list_page`), not first row: only page 1 has the header (title, period, and the
 IOB / COB / readings-average line), so later pages hold more rows (`s_list_rows1` vs
 `s_list_rowsn`, both from the last draw) and the last page may be short. The insulin

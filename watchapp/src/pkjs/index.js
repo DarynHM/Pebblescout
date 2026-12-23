@@ -67,7 +67,7 @@ function nsConfig() {
 // is not either, because the watch is sent the one it works out to.
 var WATCH_TOGGLES = ['CFG_SHOW_TIME', 'CFG_SHOW_TREATMENT_ROW', 'CFG_SHOW_LOOP_ROW', 'CFG_SHOW_PUMP',
                      'CFG_SHOW_GRAPH', 'CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS',
-                     'CFG_ANIMATIONS', 'CFG_UP_GOES_BACK'];
+                     'CFG_ANIMATIONS', 'CFG_BACK_CLOSES'];
 // Clay saves a select's value as a string ("0") and a colour as a number.
 var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_COLOR_HIGH'];
 
