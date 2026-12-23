@@ -59,7 +59,7 @@ profile come from AAPS's `pump.extended`. On a CGM-only site those are simply ab
 screen shows glucose and the graph with `No loop data` and `--` in the loop fields.
 
 While the app is open it polls just after each CGM reading is due (the reading's time plus
-5 min 20 s, kept between 30 s and 5 min), and every 60 s while something is failing. The watchapp
+5 min 20 s, kept between 30 s and 5 min; an overdue reading is asked for every 30 s at first, easing off to every 2 min), and every 60 s while something is failing. The watchapp
 fetches nothing while it is closed; the plugin does only while another face is showing its readings.
 
 ## Reading the display

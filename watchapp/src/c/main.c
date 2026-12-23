@@ -15,10 +15,6 @@
 // Anything older than this is not presented as a current reading.
 #define STALE_AFTER_SECONDS (15 * 60)
 
-// Age lines are recomputed on this cadence so "n min ago" stays honest without
-// waiting for the next message.
-#define AGE_REFRESH_MS 20000
-
 #define MGDL_PER_MMOL 18
 
 // Must match PebbleProtocol.HISTORY_BUCKETS / FUTURE_BUCKETS on the phone.
@@ -115,6 +111,7 @@ static AppTimer *s_pull_timer;
 typedef struct {
   Animation *anim;
   AnimationProgress progress;
+  int frame;  // tween_frame at the last redraw
 } Tween;
 
 static Tween s_tw[TW_COUNT];
@@ -123,10 +120,45 @@ static Tween s_tw[TW_COUNT];
 // normal first fetch, short enough not to run on at a phone that never answers.
 #define WAIT_DOTS_MS 30000
 
+static bool prv_animations_on(void);
+
+// Every redraw is of the whole screen, so the two tweens that run for up to
+// half a minute redraw at about 15 frames a second, not the system's 30.
+#define LONG_TWEEN_FRAME_MS 66
+
+static int tween_scaled(TweenId id, int scale);
+
+// A number that changes only when the draw code would draw something different.
+// Must agree with what draw_hints and draw_pull make of the progress.
+static int tween_frame(TweenId id) {
+  switch (id) {
+    case TW_HINT: {
+      const int t = tween_scaled(id, 100);
+      return (t >= 20) + (t >= 50) + (t >= 75);
+    }
+    case TW_DONE: {  // the result holds still for the first half, or throughout
+      const int t = tween_scaled(id, 100);
+      return prv_animations_on() && t > 50 ? t : 0;
+    }
+    case TW_SPIN: return tween_scaled(id, PULL_TIMEOUT_MS / LONG_TWEEN_FRAME_MS);
+    case TW_WAIT: return tween_scaled(id, WAIT_DOTS_MS / LONG_TWEEN_FRAME_MS);
+    default: return (int)s_tw[id].progress;
+  }
+}
+
 static void tween_update(Animation *animation, const AnimationProgress progress) {
   Tween *t = animation_get_context(animation);
+  const TweenId id = (TweenId)(t - s_tw);
   t->progress = progress;
-  prv_mark_dirty();
+  const int frame = tween_frame(id);
+  if (frame == t->frame) return;
+  t->frame = frame;
+  // These two show on the main screen alone; no other screen redraws for them.
+  if (id == TW_REVEAL || id == TW_PULSE) {
+    layer_mark_dirty(s_root_layer);
+  } else {
+    prv_mark_dirty();
+  }
 }
 
 static const AnimationImplementation s_tween_impl = { .update = tween_update };
@@ -135,7 +167,6 @@ static const AnimationImplementation s_tween_impl = { .update = tween_update };
 // so this only forgets the pointer.
 static void tween_start(TweenId id, uint32_t duration_ms, AnimationCurve curve,
                         uint32_t play_count);
-static bool prv_animations_on(void);
 
 static void tween_stopped(Animation *animation, bool finished, void *context) {
   Tween *t = context;
@@ -168,6 +199,7 @@ static void tween_start(TweenId id, uint32_t duration_ms, AnimationCurve curve,
   if (play_count != 1) animation_set_play_count(a, play_count);
   s_tw[id].anim = a;
   s_tw[id].progress = 0;
+  s_tw[id].frame = -1;
   animation_schedule(a);
 }
 
@@ -402,7 +434,7 @@ static void prv_save_settings(void) {
 
 typedef struct {
   uint16_t format;
-  int32_t saved_at;  // time(NULL) at write; anchors the history buckets
+  int32_t saved_at;  // when the data arrived; anchors the history buckets
   Snapshot snap;
 } StoredSnapshot;
 
@@ -485,17 +517,22 @@ static int32_t s_saved_epoch;
 // affects the age marker, and clears the moment a live message lands.
 static bool s_from_cache;
 
+// When the data on screen arrived, and whether flash has it yet. Saving is
+// skipped when it does: besides the wasted writes, stamping old buckets with a
+// new time would make them look newer on the next open.
+static int32_t s_data_at;
+static bool s_unsaved;
+
 static void prv_save_snapshot(void) {
   if (!SNAPSHOT_PERSIST_ENABLED) return;
-  if (!s_snap.has_data) return;
-  const int32_t now = (int32_t)time(NULL);
+  if (!s_snap.has_data || !s_unsaved) return;
   s_stored.format = SNAPSHOT_FORMAT;
-  s_stored.saved_at = now;
+  s_stored.saved_at = s_data_at;
   s_stored.snap = s_snap;
   persist_write_data(SNAPSHOT_KEY, &s_stored, sizeof(s_stored));
 
   s_stored_tx.format = TREATMENTS_FORMAT;
-  s_stored_tx.saved_at = now;
+  s_stored_tx.saved_at = s_data_at;
   s_stored_tx.tx = s_tx;
   persist_write_data(TREATMENTS_KEY, &s_stored_tx, sizeof(s_stored_tx));
 
@@ -512,6 +549,7 @@ static void prv_save_snapshot(void) {
   persist_write_data(READINGS_KEY, &s_stored_readings, sizeof(s_stored_readings));
 
   s_saved_epoch = s_snap.bg_epoch;
+  s_unsaved = false;
 }
 
 // Re-anchors a restored bucket array to now.
@@ -1884,6 +1922,8 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   const time_t now = time(NULL);
   for (int i = first; i < n && i < first + visible; i++) {
     const int y = rows_top + (i - first) * LIST_ROW_H;
+    // While paging, half the rows of the two pages are off the screen.
+    if (y + LIST_ROW_H <= 0 || y >= bounds.size.h) continue;
     int32_t epoch;
     int value;
     prv_list_entry(kind, i, &epoch, &value);
@@ -2016,9 +2056,9 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
 }
 
 static void draw_list(GContext *ctx, GRect bounds, ListKind kind) {
-  graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
   if (!s_snap.has_data) {
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
     draw_waiting(ctx, bounds);
     return;
   }
@@ -2054,15 +2094,53 @@ static void readings_list_update_proc(Layer *layer, GContext *ctx) {
 // Age refresh
 // ---------------------------------------------------------------------------
 
-// Redraws on the minute so the clock is never behind. The 20 s age timer alone
-// could leave it up to 20 s late.
-static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
-  if (s_settings.show_time) prv_mark_dirty();
+// Nothing on screen shows seconds, so the minute tick redraws the clock and the
+// ages. What cannot wait for it is the reading's age, and a reading or loop run
+// going overdue: a timer redraws for those the moment they change.
+
+static void age_timer_callback(void *data);
+
+// Seconds until the first of those changes, or 0 if none is coming.
+static int prv_next_age_change(void) {
+  if (!s_snap.has_data) return 0;
+  const time_t now = time(NULL);
+  int next = 0;
+  const int age = (int)(now - (time_t)s_snap.bg_epoch);
+  if (age <= STALE_AFTER_SECONDS) {
+    const int to_stale = STALE_AFTER_SECONDS + 1 - age;
+    const int to_minute = age < 0 ? 60 - age : 60 - age % 60;
+    next = to_stale < to_minute ? to_stale : to_minute;
+  }
+  const int loop_age = (int)(now - (time_t)s_snap.loop_epoch);
+  if (s_snap.loop_epoch > 0 && loop_age <= LOOP_WARN_MINUTES * 60) {
+    const int to_warn = LOOP_WARN_MINUTES * 60 + 1 - loop_age;
+    if (next == 0 || to_warn < next) next = to_warn;
+  }
+  return next;
+}
+
+// Called on every tick and message, so anything over a minute off can be left
+// to a later call, which also picks up a change to the watch's clock.
+static void prv_schedule_age_redraw(void) {
+  if (s_age_timer) {
+    app_timer_cancel(s_age_timer);
+    s_age_timer = NULL;
+  }
+  const int next = prv_next_age_change();
+  if (next > 0 && next <= 60) {
+    s_age_timer = app_timer_register(next * 1000, age_timer_callback, NULL);
+  }
 }
 
 static void age_timer_callback(void *data) {
+  s_age_timer = NULL;
   prv_mark_dirty();
-  s_age_timer = app_timer_register(AGE_REFRESH_MS, age_timer_callback, NULL);
+  prv_schedule_age_redraw();
+}
+
+static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
+  prv_mark_dirty();
+  prv_schedule_age_redraw();
 }
 
 // ---------------------------------------------------------------------------
@@ -2360,6 +2438,7 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
       // own schedule, so stop asking; what is on screen stays, ageing into
       // STALE as it should, with the reason in the footer.
       copy_text_tuple(status, s_status_text, sizeof(s_status_text));
+      tween_stop(TW_WAIT);  // the text takes the dots' place
       prv_answered(iter, false);
       APP_LOG(APP_LOG_LEVEL_INFO, "status: %s", s_status_text);
       prv_mark_dirty();
@@ -2379,6 +2458,8 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
 
   s_snap.bg_mgdl = (int)tuple_to_int32(bg);
   s_snap.has_data = true;
+  s_data_at = (int32_t)time(NULL);
+  s_unsaved = true;
   // Live data supersedes anything restored from flash, and the ask is answered.
   s_from_cache = false;
   prv_answered(iter, true);
@@ -2480,6 +2561,7 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     prv_save_snapshot();
   }
 
+  prv_schedule_age_redraw();
   prv_mark_dirty();
 }
 
@@ -2707,6 +2789,7 @@ static void demo_apply(int index) {
 
 static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
   demo_apply(++s_demo_index);
+  prv_schedule_age_redraw();
   // Each demo state stands in for a new reading arriving, which also
   // answers a pending pull.
   prv_pull_finish(true);
@@ -2852,6 +2935,8 @@ static void prv_pull_track(int16_t x, int16_t y) {
   const int adx = dx < 0 ? -dx : dx;
   if (dy >= 10 && adx * 2 <= dy) {
     const bool was_armed = s_pull == PULL_DRAG && s_pull_dy >= PULL_TRIGGER;
+    // Past the trigger the badge no longer moves.
+    if (was_armed && dy >= PULL_TRIGGER) return;
     if (s_pull != PULL_DRAG) tween_stop(TW_DONE);
     s_pull = PULL_DRAG;
     s_pull_dy = dy;
@@ -3102,12 +3187,12 @@ static void init(void) {
     .pebble_app_connection_handler = connection_handler,
   });
 
-  s_age_timer = app_timer_register(AGE_REFRESH_MS, age_timer_callback, NULL);
   tick_timer_service_subscribe(MINUTE_UNIT, tick_handler);
 
 #ifdef PBLNS_DEMO
   demo_apply(s_demo_index);
 #endif
+  prv_schedule_age_redraw();
 
   // Whatever is on screen at open - restored from flash, or the demo -
   // wipes in; with nothing yet, the waiting dots run for half a minute.
