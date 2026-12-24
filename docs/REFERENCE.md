@@ -219,14 +219,16 @@ every pull request. The built app is under **Artifacts** on the run's page.
 To release a version, merge a pull request that:
 
 1. raises `version` in `watchapp/package.json`, and in both places in `watchapp/package-lock.json`;
-2. adds the release notes as `docs/releases/<version>.md`. Without that file, GitHub lists the merged
-   pull requests instead.
+2. adds the release notes as `docs/releases/<version>.md`: a short plain list, because the store shows
+   the same text. The build fails without that file.
 
-The merge makes the GitHub release, with the `.pbw` attached. A merge that leaves the version alone
-releases nothing.
+The merge makes the GitHub release with the `.pbw` attached, then publishes the same file to the Pebble
+store. Both are public at once. A merge that leaves the version alone releases nothing.
 
-The Pebble store is a separate step by hand: `pebble publish` with the `.pbw` from the GitHub release.
-It goes public at once.
+The store accepts this workflow without a stored password or token, because it is registered in the
+Pebble developer dashboard under **Settings > Publish from GitHub Actions**: repository
+`DarynHM/Pebblescout`, workflow `build.yml`, branch `main`. If the store step fails, fix the cause and
+use **Re-run failed jobs** on the run's page. Renaming `build.yml` breaks the registration.
 
 ## Testing in the emulator
 
