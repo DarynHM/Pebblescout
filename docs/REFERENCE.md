@@ -211,6 +211,23 @@ plugin tests run the real bundle, and need Python to build it:
 node --test watchapp/test/*.test.js
 ```
 
+### Releasing
+
+GitHub Actions ([build.yml](../.github/workflows/build.yml)) runs the tests and builds the `.pbw` for
+every pull request. The built app is under **Artifacts** on the run's page.
+
+To release a version, merge a pull request that:
+
+1. raises `version` in `watchapp/package.json`, and in both places in `watchapp/package-lock.json`;
+2. adds the release notes as `docs/releases/<version>.md`. Without that file, GitHub lists the merged
+   pull requests instead.
+
+The merge makes the GitHub release, with the `.pbw` attached. A merge that leaves the version alone
+releases nothing.
+
+The Pebble store is a separate step by hand: `pebble publish` with the `.pbw` from the GitHub release.
+It goes public at once.
+
 ## Testing in the emulator
 
 ```bash
