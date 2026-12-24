@@ -51,6 +51,10 @@ argument as a file:
 node --test watchapp/test/*.test.js
 ```
 
+GitHub Actions (`.github/workflows/build.yml`) tests and builds every pull request. **Merging a new `version`
+to main publishes it on GitHub and in the Pebble store**, so raise it only for a release; see "Releasing" in
+`docs/REFERENCE.md`.
+
 `PBLNS_DEMO` is compiled out entirely when unset. Never ship a demo build. In demo mode: UP cycles
 in-range → low → high → stale (+status footer) → mmol (no delta, negative IOB) → CGM-only →
 empty; DOWN clears to the waiting screen, a second press adds a status line; long-press SELECT
