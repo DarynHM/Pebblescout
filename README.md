@@ -2,7 +2,7 @@
 
 ![Pebblescout: Nightscout glucose and loop data on Pebble, and on your watchface](watchapp/store/banner_720x320.png)
 
-Your Nightscout glucose and loop data on a Pebble Time 2, and on the watchface you already use.
+Your Nightscout glucose and loop data on a Pebble Time 2 or Pebble Round 2 (beta), and on the watchface you already use.
 
 Pebblescout talks straight to your Nightscout site from the Pebble phone app. There is no companion
 app to install and nothing to run on your loop phone, and it only ever reads.
