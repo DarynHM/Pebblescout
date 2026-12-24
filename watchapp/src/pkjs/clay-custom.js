@@ -9,9 +9,10 @@ module.exports = function () {
 
   clayConfig.on(clayConfig.EVENTS.AFTER_BUILD, function () {
     var graph = clayConfig.getItemByMessageKey('CFG_SHOW_GRAPH');
-    var options = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS'].map(function (key) {
+    var options = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS', 'CFG_GRAPH_LINE',
+      'CFG_GRAPH_LINE_ROUND', 'CFG_GRAPH_RIM'].map(function (key) {
       return clayConfig.getItemByMessageKey(key);
-    });
+    }).filter(Boolean);  // the page has only its own watch's options
 
     function update() {
       options.forEach(function (item) {

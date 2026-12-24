@@ -100,7 +100,7 @@ function world(opts) {
       var s = { CFG_NS_URL: w.url || 'https://ns.example', CFG_RANGE_LOW: w.low, CFG_RANGE_HIGH: w.high };
       Object.keys(w.saved || {}).forEach(function (k) { s[k] = w.saved[k]; });
       return JSON.stringify(s);
-    } },
+    }, setItem: function () {} },
     Pebble: {
       addEventListener: function (name, fn) { w.handlers[name] = fn; },
       openURL: function () {},
@@ -499,19 +499,98 @@ function settingsPage(values) {
 }
 
 test('graph options are disabled while the graph is off, and keep their values', function () {
-  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS'];
-  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true };
+  var keys = ['CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS', 'CFG_GRAPH_LINE', 'CFG_GRAPH_RIM'];
+  var values = { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: true, CFG_GRAPH_RIM: false, CFG_SHOW_TIME: true };
   var items = settingsPage(values);
   function disabled() { return keys.map(function (k) { return items[k].disabled; }); }
-  assert.deepEqual(disabled(), [true, true, true]);
+  assert.deepEqual(disabled(), [true, true, true, true, true]);
   items.CFG_SHOW_GRAPH.set(true);
-  assert.deepEqual(disabled(), [false, false, false]);
+  assert.deepEqual(disabled(), [false, false, false, false, false]);
   items.CFG_SHOW_GRAPH.set(false);
-  assert.deepEqual(disabled(), [true, true, true]);
+  assert.deepEqual(disabled(), [true, true, true, true, true]);
   assert.equal(items.CFG_SHOW_TIME.disabled, false);
-  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_SHOW_TIME: true });
+  assert.deepEqual(values, { CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: false, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: true, CFG_GRAPH_RIM: false, CFG_SHOW_TIME: true });
   var config = fs.readFileSync(path.join(SRC, 'config.js'), 'utf8');
   keys.concat('CFG_SHOW_GRAPH').forEach(function (k) { assert.ok(config.indexOf("'" + k + "'") > 0, k); });
+});
+
+test('the settings page works on a rectangular watch, which has no rim option', function () {
+  var items = settingsPage({ CFG_SHOW_GRAPH: false, CFG_SHOW_INSULIN: true, CFG_SHOW_BOLUSES: true, CFG_SHOW_PREDICTIONS: true, CFG_GRAPH_LINE: false });
+  assert.equal(items.CFG_GRAPH_LINE.disabled, true);
+  items.CFG_SHOW_GRAPH.set(true);
+  assert.equal(items.CFG_GRAPH_LINE.disabled, false);
+});
+
+// The page as the phone opens it: the real Clay, given what index.js gives it.
+function openedPage(watch, stored) {
+  var handlers = {};
+  var page = {};
+  var store = { 'clay-settings': JSON.stringify(stored || {}) };
+  function FakeClay(config) {
+    this.meta = { activeWatchInfo: null };
+    this.generateUrl = function () { page.config = config; page.watch = this.meta.activeWatchInfo; return ''; };
+    this.getSettings = function (response) { store['clay-settings'] = response; return {}; };
+  }
+  var ctx = vm.createContext({
+    Date: Date, setTimeout: function () { return 0; }, clearTimeout: function () {}, console: { log: function () {} },
+    localStorage: { getItem: function (k) { return store[k]; }, setItem: function (k, v) { store[k] = v; } },
+    Pebble: {
+      addEventListener: function (name, fn) { handlers[name] = fn; },
+      openURL: function () {}, sendAppMessage: function () {},
+      getActiveWatchInfo: function () { return watch; },
+    },
+  });
+  function load(name) {
+    if (name === '@rebble/clay') return FakeClay;
+    if (name === 'message_keys') return {};
+    if (name === './config') return require('../src/pkjs/config');
+    var m = { exports: {} };
+    vm.runInContext('(function (module, exports, require) {' + fs.readFileSync(path.join(SRC, name + '.js'), 'utf8') + '\n})', ctx)(m, m.exports, load);
+    return m.exports;
+  }
+  load('./index');
+  handlers.showConfiguration();
+  var round = page.watch.platform === 'gabbro';
+  page.defaults = {};
+  (function collect(items) {
+    items.forEach(function (item) {
+      if (item.items) return collect(item.items);
+      var c = item.capabilities;
+      assert.ok(!c || c[0] === 'ROUND' || c[0] === 'NOT_ROUND', String(c));
+      if (item.messageKey && (!c || (c[0] === 'ROUND') === round)) page.defaults[item.messageKey] = item.defaultValue;
+    });
+  })(page.config);
+  page.save = function (values) {
+    handlers.webviewclosed({ response: JSON.stringify(values) });
+    return JSON.parse(store['clay-settings']);
+  };
+  return page;
+}
+
+test('each watch gets the settings that apply to it, with the line on by default only on round', function () {
+  var round = openedPage({ platform: 'gabbro', firmware: { major: 4, minor: 0 } }).defaults;
+  var time2 = openedPage({ platform: 'emery', firmware: { major: 4, minor: 0 } }).defaults;
+  assert.equal(round.CFG_GRAPH_LINE_ROUND, true);
+  assert.equal(round.CFG_GRAPH_RIM, false);
+  assert.ok(!('CFG_GRAPH_LINE' in round));
+  assert.equal(time2.CFG_GRAPH_LINE, false);
+  assert.ok(!('CFG_GRAPH_RIM' in time2) && !('CFG_GRAPH_LINE_ROUND' in time2));
+  // Everything else is on both pages, and with no watch known the page still opens.
+  assert.equal(Object.keys(round).length, Object.keys(time2).length + 1);
+  assert.deepEqual(openedPage(null).defaults, time2);
+});
+
+test('the beta warning is on the page of a round watch only', function () {
+  var warnings = require('../src/pkjs/config').filter(function (item) {
+    return item.items && item.items[0].defaultValue === 'Beta on Round 2';
+  });
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(warnings[0].capabilities, ['ROUND']);
+});
+
+test('saving on one watch keeps what was saved for the other', function () {
+  var page = openedPage({ platform: 'emery', firmware: { major: 4, minor: 0 } }, { CFG_GRAPH_LINE_ROUND: false, CFG_GRAPH_RIM: true, CFG_GRAPH_LINE: false });
+  assert.deepEqual(page.save({ CFG_GRAPH_LINE: true }), { CFG_GRAPH_LINE: true, CFG_GRAPH_LINE_ROUND: false, CFG_GRAPH_RIM: true });
 });
 
 test('the settings page has no more than three sentences on it', function () {

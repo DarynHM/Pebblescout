@@ -67,7 +67,7 @@ function nsConfig() {
 // is not either, because the watch is sent the one it works out to.
 var WATCH_TOGGLES = ['CFG_SHOW_TIME', 'CFG_SHOW_TREATMENT_ROW', 'CFG_SHOW_LOOP_ROW', 'CFG_SHOW_PUMP',
                      'CFG_SHOW_GRAPH', 'CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS',
-                     'CFG_ANIMATIONS', 'CFG_BACK_CLOSES'];
+                     'CFG_ANIMATIONS', 'CFG_BACK_CLOSES', 'CFG_GRAPH_LINE', 'CFG_GRAPH_LINE_ROUND', 'CFG_GRAPH_RIM'];
 // Clay saves a select's value as a string ("0") and a colour as a number.
 var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_COLOR_HIGH'];
 
@@ -112,18 +112,30 @@ function resendSettings() {
 }
 
 Pebble.addEventListener('showConfiguration', function () {
+  // The page leaves out what the watch in use has no use for, going by its shape. With
+  // no watch known, Clay would fail on that, so it gets the page of a Time 2.
+  var watch = null;
+  try { watch = Pebble.getActiveWatchInfo(); } catch (e) { /* not on every runtime */ }
+  clay.meta.activeWatchInfo = watch && watch.platform ? watch : { platform: 'emery', firmware: { major: 4, minor: 0 } };
   Pebble.openURL(clay.generateUrl());
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
   if (!e || !e.response) return;
   var before = nsConfig();
+  var saved = readClaySettings();
   try {
     clay.getSettings(e.response);  // persists to localStorage, which is read below
   } catch (err) {
     console.log('could not read settings: ' + err.message);
     return;
   }
+  // Clay stores only what was on the page: keep what another watch's page has saved.
+  var now = readClaySettings();
+  for (var key in saved) {
+    if (!(key in now)) now[key] = saved[key];
+  }
+  localStorage.setItem('clay-settings', JSON.stringify(now));
   sendSettings();
 
   var after = nsConfig();

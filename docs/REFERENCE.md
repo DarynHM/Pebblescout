@@ -22,19 +22,25 @@ differ, so both can be installed side by side.
 |---|---|---|
 | Site URL | — | Your Nightscout address. |
 | Access token | — | Read-only token; empty for a public site. |
-| Show time | on | The current time across the top, in the watch's 12/24-hour style. |
-| Show IOB, COB and basal | on | The second row. |
-| Show loop and profile | on | The third row. |
-| Show reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
-| Show graph | on | Off makes the glucose value fill the screen, and disables the next three. |
-| Show insulin | on | The IOB strip under the graph. |
-| Show boluses | on | Bolus amounts on the graph and SMBs along its bottom. |
-| Show predictions | on | The loop's forecast; off gives the history the full width. |
+| **Glucose** | | |
+| Units | Same as Nightscout | Uses the site's display units; mg/dL or mmol/L override it on the watch only. |
+| Low limit, High limit | blank | The target range. Blank uses Nightscout's, or 5.0 to 9.0 mmol/L if it has none. |
+| Low, In-range, High colour | red / green / yellow | Below / in / above the target range. |
+| **Graph** | | |
+| Show graph | on | Off makes the glucose value fill the screen, and disables the rest of this section. |
+| Line instead of dots | on for round, off for Time 2 | Joins the glucose readings with a line. It stops at a gap: nothing is drawn where there was no reading. |
+| Wrap graph around the edge | off | Round watches only, and only on their settings page. Time runs clockwise, and higher glucose is further out. |
+| Forecast | on | The loop's predictions; off gives the history the full width. |
+| Boluses | on | Bolus amounts on the graph and SMBs along its bottom. |
+| Insulin on board bars | on | The IOB strip under the graph. |
+| **Also on the main screen** | | |
+| Clock | on | The current time across the top, in the watch's 12/24-hour style. |
+| IOB, COB and basal | on | The second row. |
+| Loop status and profile | on | The third row. |
+| Reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
+| **App** | | |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
 | BACK closes app | off | Off, BACK goes back one screen, as UP does. |
-| Glucose units | Follow Nightscout | Uses the site's display units; mg/dL or mmol/L override it on the watch only. |
-| Target range: low, high | blank | Blank uses Nightscout's range, or 5.0 to 9.0 mmol/L if it has none. |
-| Glucose colours | red / green / yellow | Below / in / above the target range. |
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
 reading and how fresh it is. Every row you hide hands its height to the graph, or with the graph off, to the glucose value.
@@ -271,6 +277,9 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 59 | `CFG_ANIMATIONS` | Clay toggle; 0 turns animations off. |
 | 63 | `CFG_BACK_CLOSES` | Clay toggle, off by default; 1 makes BACK close the app from any screen. |
 | 61, 62 | `CFG_RANGE_LOW`, `CFG_RANGE_HIGH` | Phone-only, as typed; the watch is sent `LOW_MGDL` and `HIGH_MGDL`. |
+| 64 | `CFG_GRAPH_LINE` | Clay toggle, off by default; 1 joins the readings with a line. Ignored on a round watch. |
+| 65 | `CFG_GRAPH_LINE_ROUND` | The same for a round watch, on by default. |
+| 66 | `CFG_GRAPH_RIM` | Clay toggle; 1 draws the graph round the rim. Ignored on a rectangular watch. |
 | 60 | `REFRESH_ID` | Watch → phone with `REQUEST` 2, echoed back: which pull a message answers. |
 | 47, 48 | `EVENTUAL_MGDL`, `TARGET_MGDL` | Details screen; mg/dL. |
 | 49 | `SENS_X100` | Autosens ratio × 100. |

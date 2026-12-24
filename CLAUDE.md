@@ -15,6 +15,8 @@ Nightscout ──HTTPS──▶ PebbleKit JS (in the Pebble app) ──BT──�
 
 - `watchapp/src/c/main.c` — the watchapp (not a watchface). Shared ancestry with PebblAPS's
   `main.c`; keep the two comparable where they don't have a reason to differ.
+- `watchapp/src/c/round_main.h` — the main screen on a round watch (`gabbro`), included by `main.c`. See
+  `docs/ROUND.md`. `round_rim.h` is its optional graph round the rim (`CFG_GRAPH_RIM`). Round has no details screen, and gets the lists by `PBL_IF_ROUND_ELSE` in `main.c`.
 - `watchapp/src/pkjs/` — the data source. `model.js` (pure, Node-testable), `nightscout.js`
   (XHR client), `index.js` (Clay, polling, send queue), `config.js` (Clay page).
 - `watchapp/src/plugin/` — a Pebble plugin (mobile app 2.0.0+) in the same PBW, offering readings to
@@ -82,8 +84,10 @@ deliberate divergence and should be recorded on both branches. New here: 38 `STA
 settings listed in `WATCH_TOGGLES` / `WATCH_NUMBERS`, so the token never reaches watch flash. Keep it that way. 41–46
 are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_BOLUSES`,
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
-`CFG_ANIMATIONS` (`Settings.animations`, default on) and 63 `CFG_BACK_CLOSES`
-(`Settings.back_closes`, appended last, default off). 61/62 `CFG_RANGE_LOW`/`_HIGH` are
+`CFG_ANIMATIONS` (`Settings.animations`, default on), 63 `CFG_BACK_CLOSES` (`Settings.back_closes`, default
+off), 64 `CFG_GRAPH_LINE` (default off), 65 `CFG_GRAPH_LINE_ROUND` (the same switch on a round watch, default on)
+and 66 `CFG_GRAPH_RIM` (default off). The line only ever joins neighbouring buckets, never across a gap.
+61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
 
@@ -128,6 +132,9 @@ footer (or on the waiting screen) and cancels its request backoff, since the JS 
 - **`clay-settings` in localStorage is the only store for the URL and token.** `autoHandleEvents`
   is off; `index.js` handles `showConfiguration`/`webviewclosed` itself. Turning it back on would
   send the token to the watch.
+- **The page differs by watch** (`capabilities: ['ROUND']` / `['NOT_ROUND']` in `config.js`). Clay throws on that
+  when no watch is known, and stores only the keys that were on the page, so `index.js` supplies a watch and
+  puts the other watch's saved values back.
 - **A setting saved while the watchapp is closed cannot be delivered then.** `sendSettings()` therefore
   runs at every `ready` as well as on save, and `resendSettings()` with each watch request until the
   watch acknowledges. A new display setting must be added to `WATCH_TOGGLES` or `WATCH_NUMBERS`.

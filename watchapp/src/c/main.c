@@ -366,6 +366,8 @@ typedef struct {
   bool show_predictions;
   bool animations;          // tweens and sliding window transitions
   bool back_closes;         // BACK closes the app from any screen, not just the main one
+  bool graph_line;          // readings joined by a line, rather than dots
+  bool graph_rim;           // the graph round the rim; round watches only
 } Settings;
 
 static Settings s_settings;
@@ -388,6 +390,8 @@ static void prv_default_settings(void) {
   s_settings.show_predictions = true;
   s_settings.animations = true;
   s_settings.back_closes = false;
+  s_settings.graph_line = PBL_IF_ROUND_ELSE(true, false);
+  s_settings.graph_rim = false;
 }
 
 static bool prv_animations_on(void) {
@@ -723,6 +727,7 @@ static void format_x100(char *buf, size_t len, int value_x100, const char *suffi
   snprintf(buf, len, "%s%d.%02d%s", sign, magnitude / 100, magnitude % 100, suffix);
 }
 
+#ifndef PBL_ROUND  // only the details screen shows these
 // Consumable ages: "45m", "20h", "2d 4h". A change logged a few minutes in
 // the future (clock skew; the JS drops anything further out) reads as "0m".
 static void format_age(char *buf, size_t len, int seconds) {
@@ -735,6 +740,7 @@ static void format_age(char *buf, size_t len, int seconds) {
     snprintf(buf, len, "%dd %dh", seconds / 86400, (seconds % 86400) / 3600);
   }
 }
+#endif
 
 static void format_minutes(char *buf, size_t len, int seconds) {
   if (seconds < 0) {
@@ -930,10 +936,30 @@ static void fill_triangle(GContext *ctx, GPoint tip, int half_w, int h, bool dow
 
 #define BOLUS_COLOUR GColorVividCerulean
 
+// One piece of the line option, from one reading to the next. Each reading colours the
+// half nearest it, so a jump through the range shows where it came from and went to.
+static void draw_reading_line(GContext *ctx, GPoint a, int a_mgdl, GPoint b, int b_mgdl) {
+  const GPoint mid = GPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_context_set_stroke_color(ctx, colour_for_bg(a_mgdl));
+  graphics_draw_line(ctx, a, mid);
+  graphics_context_set_stroke_color(ctx, colour_for_bg(b_mgdl));
+  graphics_draw_line(ctx, mid, b);
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+// Whether the reading in bucket i gets a dot. With the line on, only the newest, and one
+// with a gap on both sides, which no line would show.
+static bool prv_reading_has_dot(int i) {
+  if (!s_settings.graph_line || i == s_snap.history_len - 1) return true;
+  return (i == 0 || s_snap.history[i - 1] == 0) && s_snap.history[i + 1] == 0;
+}
+
 // Plots history as discrete dots with the in-range band marked by a yellow high
 // line and a red low line, boluses marked on it, then the loop's own predicted
-// curves to the right of a "now" divider. Dots rather than a polyline because gaps in CGM data are
-// common and a line would invent readings across them.
+// curves to the right of a "now" divider. Dots or a line, by setting. The line only
+// ever joins neighbouring readings: gaps in CGM data are common and a line across one
+// would invent readings.
 static void draw_graph(GContext *ctx, GRect box) {
   // Hidden predictions are treated as absent, so the history takes the full
   // width and the scale ignores the forecast.
@@ -1025,8 +1051,15 @@ static void draw_graph(GContext *ctx, GRect box) {
   for (int i = 0; i < s_snap.history_len; i++) {
     if (s_snap.history[i] == 0) continue;  // gap, draw nothing
     int value = s_snap.history[i] * 2;
-    graphics_context_set_fill_color(ctx, colour_for_bg(value));
-    graphics_fill_circle(ctx, GPoint(GRAPH_X(i), GRAPH_Y(value)), 2);
+    if (s_settings.graph_line && i > 0 && s_snap.history[i - 1] != 0) {
+      const int before = s_snap.history[i - 1] * 2;
+      draw_reading_line(ctx, GPoint(GRAPH_X(i - 1), GRAPH_Y(before)), before,
+                        GPoint(GRAPH_X(i), GRAPH_Y(value)), value);
+    }
+    if (prv_reading_has_dot(i)) {
+      graphics_context_set_fill_color(ctx, colour_for_bg(value));
+      graphics_fill_circle(ctx, GPoint(GRAPH_X(i), GRAPH_Y(value)), 2);
+    }
   }
 
   // A new reading just landed: a ring spreads out from the newest dot and
@@ -1068,7 +1101,11 @@ static void draw_graph(GContext *ctx, GRect box) {
         break;
       }
     }
-    if (anchor_y - 7 < box.origin.y + 1) anchor_y = box.origin.y + 8;
+    // At the very top of the plot the triangle has to cover the reading, and its amount
+    // goes under the curve: beside the triangle it would be printed over it.
+    const int reading_y = anchor_y + 4;
+    const bool at_top = anchor_y - 7 < box.origin.y + 1;
+    if (at_top) anchor_y = box.origin.y + 8;
     fill_triangle(ctx, GPoint(x, anchor_y), 4, 7, true, BOLUS_COLOUR);
 
     static char amount_buf[8];
@@ -1079,7 +1116,9 @@ static void draw_graph(GContext *ctx, GRect box) {
     // triangle still marks the bolus.
     int lx = label_x;
     int ly = anchor_y - 7 - 16;
-    if (ly < box.origin.y + 1) {
+    if (at_top) {
+      ly = (reading_y > anchor_y ? reading_y : anchor_y) + 2;
+    } else if (ly < box.origin.y + 1) {
       // No room above without crossing the graph's top border: beside the
       // triangle instead, level with it.
       lx = x + 6;
@@ -1178,8 +1217,16 @@ static void draw_graph(GContext *ctx, GRect box) {
 // Main render
 // ---------------------------------------------------------------------------
 
-// Height of the clock strip across the top, when shown.
-#define TIME_BAR_H 18
+// Height of the clock strip across the top, when shown. On a round display it sits
+// lower, where there is width for it, and what follows stays below that line even
+// with the clock off: higher up the circle is too narrow for a row.
+#define TIME_BAR_H PBL_IF_ROUND_ELSE(26, 18)
+#define TIME_BAR_Y PBL_IF_ROUND_ELSE(8, 0)
+#define CONTENT_TOP PBL_IF_ROUND_ELSE(TIME_BAR_H, s_settings.show_time ? TIME_BAR_H : 0)
+
+// Half the width of a row on the round list screens. It fits
+// between y = 32 and y = 228.
+#define ROUND_HALF_W 84
 
 // The current time, centred in the strip, in the watch's own 12/24-hour
 // style. Grey rather than white so it never competes with the reading.
@@ -1194,7 +1241,7 @@ static void draw_time_bar_at(GContext *ctx, int w, int dy) {
 }
 
 static void draw_time_bar(GContext *ctx, int w) {
-  draw_time_bar_at(ctx, w, 0);
+  draw_time_bar_at(ctx, w, TIME_BAR_Y);
 }
 
 static void draw_waiting(GContext *ctx, GRect bounds) {
@@ -1377,6 +1424,11 @@ static GPoint prv_nudged(GPoint centre) {
   return polar(centre, tween_bump(TW_PULSE, 5), TREND_ANGLE_EIGHTHS[s_snap.trend] * (TRIG_MAX_ANGLE / 8));
 }
 
+#ifdef PBL_ROUND
+#include "round_rim.h"
+#include "round_main.h"
+#endif
+
 static void draw_main(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
 
@@ -1387,6 +1439,11 @@ static void draw_main(Layer *layer, GContext *ctx) {
     draw_waiting(ctx, bounds);
     return;
   }
+
+#ifdef PBL_ROUND
+  draw_round_main(ctx, bounds);
+  return;
+#endif
 
   const int w = bounds.size.w;
   const bool big = !s_settings.show_graph;
@@ -1675,9 +1732,15 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
 
 
 static void draw_section_label(GContext *ctx, const char *text, int y, int w) {
+  // Round: up against the centre line, with what belongs to it on the other side.
   draw_text(ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-            GRect(4, y, w - 8, 16), GColorLightGray, GTextAlignmentLeft);
+            PBL_IF_ROUND_ELSE(GRect(0, y, w / 2 - 4, 16), GRect(4, y, w - 8, 16)),
+            GColorLightGray, PBL_IF_ROUND_ELSE(GTextAlignmentRight, GTextAlignmentLeft));
 }
+
+// The round version has no details screen: it goes from the main screen straight to
+// the insulin list.
+#ifndef PBL_ROUND
 
 // One labelled value: small grey label over a larger value, in the left or
 // right column.
@@ -1838,11 +1901,13 @@ static void details_update_proc(Layer *layer, GContext *ctx) {
   draw_pull(ctx, layer_get_bounds(layer));
 }
 
+#endif  // !PBL_ROUND
+
 // ---------------------------------------------------------------------------
 // List screens: last day's boluses, last day's carbs
 // ---------------------------------------------------------------------------
 
-#define LIST_ROW_H 23
+#define LIST_ROW_H PBL_IF_ROUND_ELSE(26, 23)
 
 // Lists page whole screens at a time. Only the first page carries the header
 // (title, period and the IOB/COB/average line); later pages are rows only,
@@ -1886,7 +1951,11 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, GRect(0, dy, w, bounds.size.h), 0, GCornerNone);
 
-  const int top = dy + (s_settings.show_time ? TIME_BAR_H : 0);
+  const int top = dy + CONTENT_TOP;
+  // What a row spans: edge to edge, or as much as a circle leaves every row.
+  const int left = PBL_IF_ROUND_ELSE(w / 2 - ROUND_HALF_W, 4);
+  const int right = w - left;
+  const int rule_x = PBL_IF_ROUND_ELSE(left, 0);
 
   const bool bolus = kind == LIST_BOLUS;
   const bool readings = kind == LIST_READINGS;
@@ -1897,12 +1966,13 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
 
   const bool has_status = s_status_text[0] != '\0';
-  const int bottom = dy + (has_status ? bounds.size.h - 22 : bounds.size.h);
+  const int bottom = dy + bounds.size.h - (has_status ? PBL_IF_ROUND_ELSE(54, 22)
+                                                      : PBL_IF_ROUND_ELSE(30, 0));
 
   // The first page's rows start below the header and its rule; later pages'
   // straight under the time.
   const int rows1_top = top + 16 + 22 + 3;
-  const int rowsn_top = top + 2;
+  const int rowsn_top = top + PBL_IF_ROUND_ELSE(6, 2);
   int rows1 = (bottom - rows1_top) / LIST_ROW_H;
   int rowsn = (bottom - rowsn_top) / LIST_ROW_H;
   if (rows1 < 1) rows1 = 1;
@@ -1946,7 +2016,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       if (rp > 100) rp = 100;
       dx = (w * (100 - rp)) / 100;
     }
-    draw_text(ctx, time_text, f18b, GRect(4 + dx, y, 56, 22), GColorWhite, GTextAlignmentLeft);
+    draw_text(ctx, time_text, f18b, GRect(left + dx, y, 56, 22), GColorWhite, GTextAlignmentLeft);
 
     static char mins_buf[12];
     static char ago_buf[24];
@@ -1965,7 +2035,8 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
         snprintf(ago_buf, sizeof(ago_buf), "%s  %s", mins_buf, delta_buf);
       }
     }
-    draw_text(ctx, ago_buf, f14, GRect(62 + dx, y + 4, 70, 18), GColorLightGray, GTextAlignmentLeft);
+    draw_text(ctx, ago_buf, f14, GRect(left + PBL_IF_ROUND_ELSE(48, 58) + dx, y + 4, 70, 18),
+              GColorLightGray, GTextAlignmentLeft);
 
     static char amount_buf[16];
     GColor amount_colour;
@@ -1979,25 +2050,29 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       snprintf(amount_buf, sizeof(amount_buf), "%dg", value);
       amount_colour = GColorChromeYellow;
     }
-    draw_text(ctx, amount_buf, smb ? f18 : f18b, GRect(w - 70 + dx, y, 66, 22),
+    draw_text(ctx, amount_buf, smb ? f18 : f18b, GRect(right - 66 + dx, y, 66, 22),
               amount_colour, GTextAlignmentRight);
   }
 
 
-  if (s_settings.show_time) draw_time_bar_at(ctx, w, dy);
+  if (s_settings.show_time) draw_time_bar_at(ctx, w, dy + TIME_BAR_Y);
 
   if (header) {
   static const char *const LABELS[LIST_KINDS] = { "INSULIN", "CARBS", "READINGS" };
   draw_section_label(ctx, LABELS[kind], top, w);
   // The period the list covers; the edge arrows show whether there is more.
-  draw_text(ctx, readings ? "last 2h" : "last 24h", f14, GRect(w / 2, top, w / 2 - 4, 16),
-            GColorDarkGray, GTextAlignmentRight);
+  draw_text(ctx, readings ? "last 2h" : "last 24h", f14, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), top, w / 2 - 4, 16),
+            PBL_IF_ROUND_ELSE(GColorLightGray, GColorDarkGray),
+            PBL_IF_ROUND_ELSE(GTextAlignmentLeft, GTextAlignmentRight));
 
   // The current total for this list's kind, the same figure as the main
   // screen's treatment row: IOB over the insulin list, COB over the carbs.
   // Over the readings, their average and range.
   int y = top + 16;
   static char total_buf[20];
+#ifdef PBL_ROUND
+  bool split = false;  // two figures, either side of the centre line
+#endif
   if (readings) {
     if (s_lists.known[kind] && n > 0) {
       int32_t sum = 0;
@@ -2017,8 +2092,11 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       format_value(hi_buf, sizeof(hi_buf), hi, mmol);
       snprintf(total_buf, sizeof(total_buf), "Avg %s", avg);
       snprintf(range, sizeof(range), "%s - %s", lo_buf, hi_buf);
-      draw_text(ctx, range, f18, GRect(w / 2, y, w / 2 - 4, 22), GColorLightGray,
-                GTextAlignmentRight);
+      draw_text(ctx, range, f18, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), y, w / 2 - 4, 22),
+                GColorLightGray, PBL_IF_ROUND_ELSE(GTextAlignmentLeft, GTextAlignmentRight));
+#ifdef PBL_ROUND
+      split = true;
+#endif
     } else {
       snprintf(total_buf, sizeof(total_buf), "Avg --");
     }
@@ -2035,10 +2113,15 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   } else {
     snprintf(total_buf, sizeof(total_buf), "COB --");
   }
+#ifdef PBL_ROUND
+  draw_text(ctx, total_buf, f18b, GRect(0, y, split ? w / 2 - 4 : w, 22), GColorWhite,
+            split ? GTextAlignmentRight : GTextAlignmentCenter);
+#else
   draw_text(ctx, total_buf, f18b, GRect(4, y, w - 8, 22), GColorWhite, GTextAlignmentLeft);
+#endif
   y += 22;
   graphics_context_set_stroke_color(ctx, GColorDarkGray);
-  graphics_draw_line(ctx, GPoint(0, y + 1), GPoint(w, y + 1));
+  graphics_draw_line(ctx, GPoint(rule_x, y + 1), GPoint(w - rule_x, y + 1));
   }
 
   if (header && (!s_lists.known[kind] || n == 0)) {
@@ -2049,11 +2132,27 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
 
   if (has_status) {
     graphics_context_set_stroke_color(ctx, GColorDarkGray);
-    graphics_draw_line(ctx, GPoint(0, bottom), GPoint(w, bottom));
-    draw_text(ctx, s_status_text, f14, GRect(4, bottom + 2, w - 8, 18),
+    graphics_draw_line(ctx, GPoint(rule_x, bottom), GPoint(w - rule_x, bottom));
+    draw_text(ctx, s_status_text, f14, GRect(left, bottom + 2, right - left, 18),
               STATUS_COLOUR, GTextAlignmentCenter);
   }
 }
+
+#ifdef PBL_ROUND
+// Which page of a long list this is, as a scroll mark on the right of the rim.
+static void draw_page_mark(GContext *ctx, GRect bounds, int page, int pages) {
+  if (pages < 2) return;
+  const int from = 65, sweep = 50;  // degrees clockwise from the top
+  const GRect rim = grect_inset(bounds, GEdgeInsets(3));
+  graphics_context_set_fill_color(ctx, GColorDarkGray);
+  graphics_fill_radial(ctx, rim, GOvalScaleModeFitCircle, 5, DEG_TO_TRIGANGLE(from),
+                       DEG_TO_TRIGANGLE(from + sweep));
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_radial(ctx, rim, GOvalScaleModeFitCircle, 5,
+                       DEG_TO_TRIGANGLE(from + (sweep * page) / pages),
+                       DEG_TO_TRIGANGLE(from + (sweep * (page + 1)) / pages));
+}
+#endif
 
 static void draw_list(GContext *ctx, GRect bounds, ListKind kind) {
   if (!s_snap.has_data) {
@@ -2070,6 +2169,9 @@ static void draw_list(GContext *ctx, GRect bounds, ListKind kind) {
   } else {
     draw_list_page(ctx, bounds, kind, s_list_page[kind], 0, true);
   }
+#ifdef PBL_ROUND
+  draw_page_mark(ctx, bounds, s_list_page[kind], prv_list_pages(kind));
+#endif
   // Readings is the last screen: nothing to its right.
   draw_hints(ctx, bounds, true, kind != LIST_READINGS, s_list_page[kind] > 0,
              s_list_page[kind] < prv_list_pages(kind) - 1);
@@ -2438,6 +2540,9 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     { MESSAGE_KEY_CFG_SHOW_PREDICTIONS, &s_settings.show_predictions },
     { MESSAGE_KEY_CFG_ANIMATIONS, &s_settings.animations },
     { MESSAGE_KEY_CFG_BACK_CLOSES, &s_settings.back_closes },
+    // Its own key on round, where the default differs: see config.js.
+    { PBL_IF_ROUND_ELSE(MESSAGE_KEY_CFG_GRAPH_LINE_ROUND, MESSAGE_KEY_CFG_GRAPH_LINE), &s_settings.graph_line },
+    { MESSAGE_KEY_CFG_GRAPH_RIM, &s_settings.graph_rim },
   };
   for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
     if ((t = dict_find(iter, toggles[i].key))) {
@@ -2983,14 +3088,14 @@ static int prv_top_list(void) {
   return -1;
 }
 
-// Screens run main -> details -> boluses -> carbs -> readings. Forward is swipe left or
+// Screens run main -> details (not on round) -> boluses -> carbs -> readings. Forward is swipe left or
 // DOWN; back is swipe right, UP or BACK. Swipe right and BACK exit from the main
 // screen, UP never does. With back_closes set, BACK exits from every screen.
 static void prv_show_next(void) {
   Window *top = window_stack_get_top_window();
   Window *next = NULL;
   if (top == s_window) {
-    next = s_details_window;
+    next = PBL_IF_ROUND_ELSE(s_list_window[LIST_BOLUS], s_details_window);
   } else if (top == s_details_window) {
     next = s_list_window[LIST_BOLUS];
   } else if (top == s_list_window[LIST_BOLUS]) {
@@ -3029,7 +3134,7 @@ static uint32_t prv_now_ms(void) {
 static bool prv_pull_allowed(void) {
   if (s_pull == PULL_LOADING) return false;
   Window *top = window_stack_get_top_window();
-  if (top == s_window || top == s_details_window) return true;
+  if (top == s_window || (s_details_window && top == s_details_window)) return true;
   const int kind = prv_top_list();
   return kind >= 0 && s_list_page[kind] == 0;
 }
@@ -3167,6 +3272,7 @@ static void prev_click_handler(ClickRecognizerRef recognizer, void *context) {
   window_stack_pop(prv_animations_on());
 }
 
+#ifndef PBL_ROUND
 static void details_click_config_provider(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click_handler);
   window_single_click_subscribe(BUTTON_ID_BACK, back_click_handler);
@@ -3182,6 +3288,7 @@ static void details_window_load(Window *window) {
 static void details_window_unload(Window *window) {
   s_details_layer = NULL;
 }
+#endif
 
 // Pages up; at the top of the list, goes back to the previous screen, which is
 // still on the page it was left on.
@@ -3257,6 +3364,7 @@ static void init(void) {
   });
   window_stack_push(s_window, prv_animations_on());
 
+#ifndef PBL_ROUND
   s_details_window = window_create();
   window_set_background_color(s_details_window, GColorBlack);
   window_set_click_config_provider(s_details_window, details_click_config_provider);
@@ -3264,6 +3372,7 @@ static void init(void) {
     .load = details_window_load,
     .unload = details_window_unload,
   });
+#endif
 
   for (int i = 0; i < LIST_KINDS; i++) {
     s_list_window[i] = window_create();
@@ -3333,7 +3442,7 @@ static void deinit(void) {
     app_timer_cancel(s_age_timer);
   }
   for (int i = 0; i < LIST_KINDS; i++) window_destroy(s_list_window[i]);
-  window_destroy(s_details_window);
+  if (s_details_window) window_destroy(s_details_window);
   window_destroy(s_window);
 }
 
