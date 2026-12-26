@@ -636,7 +636,7 @@ test('saving on one watch keeps what was saved for the other', function () {
 
 test('the settings page has no more than three sentences on it, in any language', function () {
   var i18n = require('../src/pkjs/i18n');
-  [i18n.EN, i18n.RU].forEach(function (language) {
+  [1, 2, 3, 4, 5, 6, 7].forEach(function (language) {
   var text = [];
   (function collect(items) {
     items.forEach(function (item) {
@@ -645,7 +645,7 @@ test('the settings page has no more than three sentences on it, in any language'
       if (item.items) collect(item.items);
     });
   })(i18n.page(language, require('../src/pkjs/config')));
-  var sentences = text.join(' ').split(/[.!?](?:\s|$)/).filter(function (x) { return x.trim(); });
+  var sentences = text.join(' ').split(/[.!?](?:\s|$)|。/).filter(function (x) { return x.trim(); });
   assert.ok(sentences.length <= 3, sentences.length + ': ' + sentences.join(' | '));
   });
 });

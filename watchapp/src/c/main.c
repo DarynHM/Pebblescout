@@ -1571,8 +1571,10 @@ static void draw_main(Layer *layer, GContext *ctx) {
     draw_trend_arrow(ctx, prv_nudged(GPoint(24, info_y + 18)), s_snap.trend, value_colour);
     draw_text(ctx, delta_buf, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
               GRect(46, info_y, 74, 34), delta_colour, GTextAlignmentLeft);
-    draw_text(ctx, age_text, ui_font(UI_24_BOLD),
-              GRect(w - 82, info_y + 3, 78, 30), age_colour, GTextAlignmentRight);
+    // Cut short, the age could not be told: smaller type instead, for a long word.
+    const bool fits = measure_w(age_text, ui_font(UI_24_BOLD), w) <= 78;
+    draw_text(ctx, age_text, fits ? ui_font(UI_24_BOLD) : f18b,
+              GRect(w - 82, info_y + (fits ? 3 : 8), 78, 30), age_colour, GTextAlignmentRight);
     y = rows_top;
   } else {
     GFont value_font = fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
@@ -1633,7 +1635,7 @@ static void draw_main(Layer *layer, GContext *ctx) {
     } else {
       // Nothing fits inline. Fall back to the stacked right-hand column, which always fits, rather
       // than clipping either value.
-      draw_text(ctx, age_text, age_fonts[0], GRect(w - 66, top + 6, 62, detail_h),
+      draw_text(ctx, age_text, age_fonts[measure_w(age_text, f18b, w) <= 62 ? 0 : 1], GRect(w - 66, top + 6, 62, detail_h),
                 age_colour, GTextAlignmentRight);
       draw_text(ctx, delta_buf, f18b, GRect(w - 66, top + 26, 62, detail_h),
                 delta_colour, GTextAlignmentRight);
@@ -1701,12 +1703,14 @@ static void draw_main(Layer *layer, GContext *ctx) {
     } else {
       snprintf(loop_buf, sizeof(loop_buf), "%s", tr(T_NO_LOOP));
     }
-    draw_text(ctx, loop_buf, f18, GRect(4, row3_y, 96, detail_h),
+    int loop_w = measure_w(loop_buf, f18, w) + 2;  // over 96 in some languages
+    if (loop_w < 80) loop_w = 80;
+    draw_text(ctx, loop_buf, f18, GRect(4, row3_y, loop_w, detail_h),
               loop_colour, GTextAlignmentLeft);
 
     if (s_snap.profile_text[0] != '\0') {
       draw_text(ctx, s_snap.profile_text, f18,
-                GRect(w - 116, row3_y, 112, 22),
+                GRect(4 + loop_w, row3_y, w - 8 - loop_w, 22),
                 s_snap.temp_profile ? GColorVividCerulean : GColorLightGray,
                 GTextAlignmentRight);
     }
@@ -1797,11 +1801,13 @@ static void draw_section_label(GContext *ctx, const char *text, int y, int w) {
 static void draw_cell(GContext *ctx, int col, int y, const char *label, const char *value,
                       GColor colour) {
   const int x = col == 0 ? 4 : 4 + DETAIL_COL_W + 4;
+  // The app's own fonts have taller digits, and letters that reach lower. Chinese and
+  // Japanese ones fill the whole line.
+  const bool dense = s_language == LANG_ZH || s_language == LANG_JA;
   draw_text(ctx, label, ui_font(UI_14),
-            GRect(x, y, DETAIL_COL_W, 16), GColorLightGray, GTextAlignmentLeft);
+            GRect(x, y - (dense ? 1 : 0), DETAIL_COL_W, 16), GColorLightGray, GTextAlignmentLeft);
   draw_text(ctx, value, ui_font(UI_18_BOLD),
-            // Russian digits are 2 px taller, and its small letters reach lower.
-            GRect(x, y + (s_language == LANG_RU ? 13 : 11), DETAIL_COL_W, 22), colour, GTextAlignmentLeft);
+            GRect(x, y + (dense ? 14 : (prv_own_fonts() ? 13 : 11)), DETAIL_COL_W, 22), colour, GTextAlignmentLeft);
 }
 
 static void draw_age_cell(GContext *ctx, int col, int y, const char *label, int32_t epoch,
@@ -2087,7 +2093,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
         snprintf(ago_buf, sizeof(ago_buf), "%s  %s", mins_buf, delta_buf);
       }
     }
-    draw_text(ctx, ago_buf, f14, GRect(left + PBL_IF_ROUND_ELSE(48, 58) + dx, y + 4, 70, 18),
+    draw_text(ctx, ago_buf, f14, GRect(left + PBL_IF_ROUND_ELSE(48, 58) + dx, y + 4, PBL_IF_ROUND_ELSE(76, 84), 18),
               GColorLightGray, GTextAlignmentLeft);
 
     static char amount_buf[16];
@@ -2641,7 +2647,7 @@ static bool handle_settings_message(DictionaryIterator *iter) {
   // Never "automatic": the phone sends the language it works out to.
   if ((t = dict_find(iter, MESSAGE_KEY_CFG_LANGUAGE))) {
     const int32_t language = tuple_to_int32(t);
-    if (language >= LANG_EN && language <= LANG_RU) {
+    if (language >= LANG_EN && language < LANG_END) {
       s_settings.language = (uint8_t)language;
       s_language = s_settings.language;
       changed = true;

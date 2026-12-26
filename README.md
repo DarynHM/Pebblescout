@@ -27,6 +27,7 @@ or [download the latest release](https://github.com/DarynHM/Pebblescout/releases
 - **Never passes off an old reading as current:** after 15 minutes it greys out and says `STALE`.
 - **Your choice of layout, colours and animations** on the settings page, including which screens to show
   and in what order.
+- **Your language:** English, German, Spanish, French, Russian, Chinese (Simplified) or Japanese.
 
 ## Screenshots
 

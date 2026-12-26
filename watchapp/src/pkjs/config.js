@@ -173,7 +173,12 @@ module.exports = [
         options: [
           { label: 'Automatic', value: '0' },
           { label: 'English', value: '1' },
+          { label: 'Deutsch', value: '3' },
+          { label: 'Español', value: '5' },
+          { label: 'Français', value: '4' },
           { label: 'Русский', value: '2' },
+          { label: '简体中文', value: '6' },
+          { label: '日本語', value: '7' },
         ],
       },
       { messageKey: 'CFG_ANIMATIONS', type: 'toggle', label: 'Animations', defaultValue: true },

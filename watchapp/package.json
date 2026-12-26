@@ -186,6 +186,46 @@
           "name": "TEXT_BOLD_24",
           "file": "fonts/PTSansNarrow-Bold.ttf",
           "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "ZH_14",
+          "file": "fonts/Pebblescout-zh-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_18",
+          "file": "fonts/Pebblescout-zh-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_BOLD_18",
+          "file": "fonts/Pebblescout-zh-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_BOLD_24",
+          "file": "fonts/Pebblescout-zh-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_14",
+          "file": "fonts/Pebblescout-ja-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_18",
+          "file": "fonts/Pebblescout-ja-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_BOLD_18",
+          "file": "fonts/Pebblescout-ja-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_BOLD_24",
+          "file": "fonts/Pebblescout-ja-Bold.ttf"
         }
       ]
     }
