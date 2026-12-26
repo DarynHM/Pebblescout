@@ -128,7 +128,7 @@ static void draw_dial(GContext *ctx, GPoint c) {
   dial_arc(ctx, &d, dial_radius(&d, s_snap.low_mgdl), GColorRed);
 
   if (s_snap.history_len <= 0 && future <= 0) {
-    draw_text(ctx, "collecting history...", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+    draw_text(ctx, tr(T_COLLECTING), ui_font(UI_14),
               GRect(c.x - 60, 32, 120, 18), GColorLightGray, GTextAlignmentCenter);
     return;
   }

@@ -472,3 +472,15 @@ test('the fallback range is the same on the watch', function () {
   assert.equal(Number(/s_snap\.low_mgdl = (\d+);/.exec(init)[1]), model.DEFAULT_LOW_MGDL);
   assert.equal(Number(/s_snap\.high_mgdl = (\d+);/.exec(init)[1]), model.DEFAULT_HIGH_MGDL);
 });
+
+test('a long profile name is cut to the watch buffer between letters, not inside one', function () {
+  var at = Date.now();
+  function profile(name) {
+    return model.buildMessage({
+      status: null, entries: { bgMgdl: 100, bgEpoch: Math.floor(at / 1000) }, treatments: { profileText: name },
+    }).PROFILE_TEXT;
+  }
+  assert.equal(profile('Повседневный (90%)'), 'Повседневны');
+  assert.equal(profile('Профиль (90%)'), 'Профиль (90%)');
+  assert.equal(profile('x'.repeat(30)), 'x'.repeat(23));
+});

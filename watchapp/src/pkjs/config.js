@@ -129,6 +129,18 @@ module.exports = [
     type: 'section',
     items: [
       { type: 'heading', defaultValue: 'App' },
+      {
+        // What the watch is sent is the language this works out to: see i18n.js.
+        messageKey: 'CFG_LANGUAGE',
+        type: 'select',
+        label: 'Language',
+        defaultValue: '0',
+        options: [
+          { label: 'Automatic', value: '0' },
+          { label: 'English', value: '1' },
+          { label: 'Русский', value: '2' },
+        ],
+      },
       { messageKey: 'CFG_ANIMATIONS', type: 'toggle', label: 'Animations', defaultValue: true },
       { messageKey: 'CFG_BACK_CLOSES', type: 'toggle', label: 'BACK closes app', defaultValue: false },
     ],

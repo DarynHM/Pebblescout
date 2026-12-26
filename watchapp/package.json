@@ -144,10 +144,42 @@
       "CFG_BACK_CLOSES": 63,
       "CFG_GRAPH_LINE": 64,
       "CFG_GRAPH_LINE_ROUND": 65,
-      "CFG_GRAPH_RIM": 66
+      "CFG_GRAPH_RIM": 66,
+      "CFG_LANGUAGE": 75
     },
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "font",
+          "name": "TEXT_14",
+          "file": "fonts/PTSansNarrow-Regular.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_18",
+          "file": "fonts/PTSansNarrow-Regular.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_14",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_18",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_24",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        }
+      ]
     }
   }
 }

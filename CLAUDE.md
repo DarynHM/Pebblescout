@@ -19,6 +19,10 @@ Nightscout ──HTTPS──▶ PebbleKit JS (in the Pebble app) ──BT──�
   `docs/ROUND.md`. `round_rim.h` is its optional graph round the rim (`CFG_GRAPH_RIM`). Round has no details screen, and gets the lists by `PBL_IF_ROUND_ELSE` in `main.c`.
 - `watchapp/src/pkjs/` — the data source. `model.js` (pure, Node-testable), `nightscout.js`
   (XHR client), `index.js` (Clay, polling, send queue), `config.js` (Clay page).
+- `watchapp/src/c/text.h` and `watchapp/src/pkjs/i18n.js` — every shown word, in English and Russian. Never
+  draw a literal: use `tr()` and `ui_font()`, and give a new settings label or `sendStatus` text its
+  translation (`i18n.test.js` fails without). Size buffers for two bytes a letter. The plugin's text stays
+  English, as other faces have no Cyrillic. `CFG_LANGUAGE` (75) is sent resolved, never as "automatic".
 - `watchapp/src/plugin/` — a Pebble plugin (mobile app 2.0.0+) in the same PBW, offering readings to
   other watchfaces. `readings.js` is pure; `plugin.js` is the handler.
 - `watchapp/test/` — Node tests for the model, fetch cycle, readings and bundled plugin, with
