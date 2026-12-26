@@ -608,6 +608,20 @@ function parseCarbList(treatments, nowSec) {
 // Message assembly
 // ---------------------------------------------------------------------------
 
+// Cut to what fits the watch, which counts bytes, without splitting a letter: half of
+// one could keep the whole text from being drawn.
+function truncateUtf8(text, maxBytes) {
+  var bytes = 0;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i);
+    var pair = c >= 0xD800 && c < 0xDC00 && i + 1 < text.length;
+    bytes += c < 0x80 ? 1 : (c < 0x800 ? 2 : (pair ? 4 : 3));
+    if (bytes > maxBytes) return text.substring(0, i);
+    if (pair) i++;
+  }
+  return text;
+}
+
 // Builds the AppMessage dictionary (keyed by messageKey name) from the parsed
 // sections. Any section may be null when its fetch failed. Fields that could
 // not be read are simply left out: the watch treats every data message as a
@@ -653,7 +667,7 @@ function buildMessage(parts) {
   if (ds.iobHistory) msg.IOB_HISTORY = ds.iobHistory;
 
   var profile = ds.profileText || tr.profileText;
-  if (profile) msg.PROFILE_TEXT = profile.substring(0, 23);  // watch buffer is 24
+  if (profile) msg.PROFILE_TEXT = truncateUtf8(profile, 23);  // watch buffer is 24
   if (tr.tempProfile !== null && tr.tempProfile !== undefined) {
     msg.TEMP_PROFILE = tr.tempProfile ? 1 : 0;
   } else if (ds.profileText) {
@@ -679,8 +693,8 @@ function buildMessage(parts) {
   return msg;
 }
 
-// Short, watch-sized description of a failed request (fits the 32-byte
-// status buffer on the watch).
+// Short, watch-sized description of a failed request. i18n.js translates it, so its
+// words are needed there too.
 function statusForHttp(code) {
   if (code === 401 || code === 403) return 'Nightscout ' + code + ': check token';
   if (code === 404) return 'Nightscout 404: check URL';

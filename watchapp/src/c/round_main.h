@@ -59,9 +59,9 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   const int age_seconds = (int)(time(NULL) - (time_t)s_snap.bg_epoch);
   const bool stale = age_seconds > STALE_AFTER_SECONDS;
   const bool has_status = s_status_text[0] != '\0';
-  GFont f14 = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont f14 = ui_font(UI_14);
+  GFont f18 = ui_font(UI_18);
+  GFont f18b = ui_font(UI_18_BOLD);
   GFont f24b = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
 
   if (rim) draw_dial(ctx, c);
@@ -69,7 +69,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   // --- The reading ----------------------------------------------------------
   const GColor delta_colour = stale ? GColorDarkGray : GColorWhite;
   const GColor age_colour = stale ? GColorRed : GColorLightGray;
-  static char value_buf[12], delta_buf[12], mins[12], age_buf[16];
+  static char value_buf[12], delta_buf[12], mins[20], age_buf[24];
   const GColor value_colour = stale ? GColorLightGray : colour_for_bg(s_snap.bg_mgdl);
   format_value(value_buf, sizeof(value_buf), s_snap.bg_mgdl, mmol);
   if (s_snap.has_delta) {
@@ -78,7 +78,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     snprintf(delta_buf, sizeof(delta_buf), "--");
   }
   format_minutes(mins, sizeof(mins), age_seconds);
-  snprintf(age_buf, sizeof(age_buf), "%s%s", stale ? "STALE" : mins, s_from_cache ? " ." : "");
+  snprintf(age_buf, sizeof(age_buf), "%s%s", stale ? tr(T_STALE) : mins, s_from_cache ? " ." : "");
 
   if (s_settings.show_time) draw_time_bar_at(ctx, bounds.size.w, big ? 14 : (rim ? c.y - 58 : TIME_BAR_Y));
   if (rim) {
@@ -107,7 +107,7 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     // Value, arrow and change on one line, centred, in the largest type for the change
     // that fits. The age goes under them.
     GFont value_font = fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
-    GFont fonts[3] = { fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD), f24b, f18b };
+    GFont fonts[3] = { fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD), f24b, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD) };
     const int font_h[3] = { 30, 26, 20 };
     const int value_y = 20;
     const int max_w = 2 * round_half_width(bounds, value_y + 14, value_y + 44) - 8;
@@ -154,12 +154,12 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
   }
   if (s_settings.show_treatment_row) {
     static char iob[16], cob[16], basal[20];
-    if (s_snap.has_iob) format_x100(iob, sizeof(iob), s_snap.iob_x100, "U");
-    else snprintf(iob, sizeof(iob), "--U");
-    if (s_snap.cob_g >= 0) snprintf(cob, sizeof(cob), "%dg", s_snap.cob_g);
-    else snprintf(cob, sizeof(cob), "--g");
-    if (s_snap.basal_x100 >= 0) format_x100(basal, sizeof(basal), s_snap.basal_x100, "U/h");
-    else snprintf(basal, sizeof(basal), "--U/h");
+    if (s_snap.has_iob) format_x100(iob, sizeof(iob), s_snap.iob_x100, tr(T_UNITS));
+    else snprintf(iob, sizeof(iob), "--%s", tr(T_UNITS));
+    if (s_snap.cob_g >= 0) snprintf(cob, sizeof(cob), tr(T_GRAMS), s_snap.cob_g);
+    else snprintf(cob, sizeof(cob), "%s", tr(T_GRAMS_UNKNOWN));
+    if (s_snap.basal_x100 >= 0) format_x100(basal, sizeof(basal), s_snap.basal_x100, tr(T_UNITS_PER_H));
+    else snprintf(basal, sizeof(basal), "--%s", tr(T_UNITS_PER_H));
     draw_round_row(ctx, c.x, y, 190, f18, (RoundItem[]) {
       { iob, GColorWhite }, { cob, GColorWhite },
       { basal, s_snap.tbr_active ? GColorCyan : GColorWhite } }, 3);
@@ -173,17 +173,17 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     y += 18;
   }
   if (s_settings.show_loop_row) {
-    static char loop_mins[12], loop[24];
+    static char loop_mins[20], loop[32];
     GColor colour = GColorDarkGray;
     if (s_snap.loop_epoch > 0) {
       const int loop_age = (int)(time(NULL) - (time_t)s_snap.loop_epoch);
       const bool enacted = s_snap.loop_state == 2;
       format_minutes(loop_mins, sizeof(loop_mins), loop_age);
-      snprintf(loop, sizeof(loop), "Loop %s%s", loop_mins, enacted ? "" : " .");
+      snprintf(loop, sizeof(loop), tr(T_LOOP), loop_mins, enacted ? "" : " .");
       colour = loop_age > LOOP_WARN_MINUTES * 60 ? GColorRed
                                                  : (enacted ? GColorGreen : GColorIslamicGreen);
     } else {
-      snprintf(loop, sizeof(loop), "No loop data");
+      snprintf(loop, sizeof(loop), "%s", tr(T_NO_LOOP));
     }
     // Under a status there is only width for the loop's age.
     const bool profile = !has_status && s_snap.profile_text[0] != '\0';
@@ -194,15 +194,15 @@ static void draw_round_main(GContext *ctx, GRect bounds) {
     y += 20;
   }
   if (s_settings.show_pump && !has_status) {
-    static char res[24], bat[24];
+    static char res[32], bat[24];
     RoundItem items[2];
     int n = 0;
     if (s_snap.reservoir_x10 >= 0) {
-      snprintf(res, sizeof(res), "Res %d.%dU", s_snap.reservoir_x10 / 10, s_snap.reservoir_x10 % 10);
+      snprintf(res, sizeof(res), tr(T_RES_SHORT), s_snap.reservoir_x10 / 10, s_snap.reservoir_x10 % 10);
       items[n++] = (RoundItem) { res, GColorLightGray };
     }
     if (s_snap.pump_battery >= 0) {
-      snprintf(bat, sizeof(bat), "Bat %d%%", s_snap.pump_battery);
+      snprintf(bat, sizeof(bat), tr(T_BAT_SHORT), s_snap.pump_battery);
       items[n++] = (RoundItem) { bat, GColorLightGray };
     }
     draw_round_row(ctx, c.x, y + 3, 140, f14, items, n);

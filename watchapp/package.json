@@ -152,10 +152,82 @@
       "CFG_SCREEN_ROUND_1": 71,
       "CFG_SCREEN_ROUND_2": 72,
       "CFG_SCREEN_ROUND_3": 73,
-      "CFG_ONE_PAGE": 74
+      "CFG_ONE_PAGE": 74,
+      "CFG_LANGUAGE": 75
     },
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "font",
+          "name": "TEXT_14",
+          "file": "fonts/PTSansNarrow-Regular.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_18",
+          "file": "fonts/PTSansNarrow-Regular.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_14",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_18",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "TEXT_BOLD_24",
+          "file": "fonts/PTSansNarrow-Bold.ttf",
+          "characterRegex": "[ -~ЁА-яёЄІЇєіїҐґ]"
+        },
+        {
+          "type": "font",
+          "name": "ZH_14",
+          "file": "fonts/Pebblescout-zh-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_18",
+          "file": "fonts/Pebblescout-zh-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_BOLD_18",
+          "file": "fonts/Pebblescout-zh-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "ZH_BOLD_24",
+          "file": "fonts/Pebblescout-zh-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_14",
+          "file": "fonts/Pebblescout-ja-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_18",
+          "file": "fonts/Pebblescout-ja-Regular.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_BOLD_18",
+          "file": "fonts/Pebblescout-ja-Bold.ttf"
+        },
+        {
+          "type": "font",
+          "name": "JA_BOLD_24",
+          "file": "fonts/Pebblescout-ja-Bold.ttf"
+        }
+      ]
     }
   }
 }

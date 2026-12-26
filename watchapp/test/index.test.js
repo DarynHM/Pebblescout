@@ -396,7 +396,7 @@ test('a new range reaches the watch at once, as its ends and never as typed', fu
   w.handlers.webviewclosed({ response: '{}' });
   w.run(5000);
   var settings = w.sent[from].dict;
-  assert.deepEqual(plain(settings), { CFG_UNITS: 2 });
+  assert.deepEqual(plain(settings), { CFG_UNITS: 2, CFG_LANGUAGE: 1 });
   assert.deepEqual([w.last().dict.LOW_MGDL, w.last().dict.HIGH_MGDL], [81, 162]);
 });
 
@@ -412,7 +412,7 @@ test('saved settings go to the watch at every start, ahead of the reading', func
   w.saved = { CFG_SHOW_PUMP: false, CFG_SHOW_TIME: true, CFG_UNITS: '1', CFG_COLOR_LOW: 0xFF0000, CFG_NS_TOKEN: 'secret' };
   w.ready();
   w.run(5000);
-  assert.deepEqual(plain(w.sent[0].dict), { CFG_SHOW_PUMP: 0, CFG_SHOW_TIME: 1, CFG_UNITS: 1, CFG_COLOR_LOW: 0xFF0000 });
+  assert.deepEqual(plain(w.sent[0].dict), { CFG_SHOW_PUMP: 0, CFG_SHOW_TIME: 1, CFG_UNITS: 1, CFG_COLOR_LOW: 0xFF0000, CFG_LANGUAGE: 1 });
   assert.equal(w.last().bg, 100);
   w.ask();
   w.run(5000);
@@ -554,7 +554,7 @@ test('the screen order reaches the watch as numbers, hidden positions included',
   w.saved = { CFG_SCREEN_1: '4', CFG_SCREEN_2: '0', CFG_ONE_PAGE: true };
   w.ready();
   w.run(1000);
-  assert.deepEqual(Object.assign({}, w.sent[0].dict), { CFG_SCREEN_1: 4, CFG_SCREEN_2: 0, CFG_ONE_PAGE: 1 });
+  assert.deepEqual(Object.assign({}, w.sent[0].dict), { CFG_SCREEN_1: 4, CFG_SCREEN_2: 0, CFG_ONE_PAGE: 1, CFG_LANGUAGE: 1 });
 });
 
 // The page as the phone opens it: the real Clay, given what index.js gives it.
@@ -564,7 +564,8 @@ function openedPage(watch, stored) {
   var store = { 'clay-settings': JSON.stringify(stored || {}) };
   function FakeClay(config) {
     this.meta = { activeWatchInfo: null };
-    this.generateUrl = function () { page.config = config; page.watch = this.meta.activeWatchInfo; return ''; };
+    this.config = config;
+    this.generateUrl = function () { page.config = this.config; page.watch = this.meta.activeWatchInfo; return ''; };
     this.getSettings = function (response) { store['clay-settings'] = response; return {}; };
   }
   var ctx = vm.createContext({
@@ -633,7 +634,9 @@ test('saving on one watch keeps what was saved for the other', function () {
   assert.deepEqual(page.save({ CFG_GRAPH_LINE: true }), { CFG_GRAPH_LINE: true, CFG_GRAPH_LINE_ROUND: false, CFG_GRAPH_RIM: true });
 });
 
-test('the settings page has no more than three sentences on it', function () {
+test('the settings page has no more than three sentences on it, in any language', function () {
+  var i18n = require('../src/pkjs/i18n');
+  [1, 2, 3, 4, 5, 6, 7].forEach(function (language) {
   var text = [];
   (function collect(items) {
     items.forEach(function (item) {
@@ -641,7 +644,20 @@ test('the settings page has no more than three sentences on it', function () {
       if (item.description) text.push(item.description);
       if (item.items) collect(item.items);
     });
-  })(require('../src/pkjs/config'));
-  var sentences = text.join(' ').split(/[.!?](?:\s|$)/).filter(function (x) { return x.trim(); });
+  })(i18n.page(language, require('../src/pkjs/config')));
+  var sentences = text.join(' ').split(/[.!?](?:\s|$)|。/).filter(function (x) { return x.trim(); });
   assert.ok(sentences.length <= 3, sentences.length + ': ' + sentences.join(' | '));
+  });
+});
+
+test('on a Russian phone the page, the watch and its problem reports are in Russian', function () {
+  var ru = { platform: 'emery', firmware: { major: 4, minor: 0 }, language: 'ru_RU' };
+  assert.match(JSON.stringify(openedPage(ru).config), /Сохранить/);
+  assert.match(JSON.stringify(openedPage(ru, { CFG_LANGUAGE: '1' }).config), /Save settings/);
+  var w = world({ reply: function () { return { ms: 300, status: 401, body: {} }; } });
+  w.saved = { CFG_LANGUAGE: '2' };
+  w.ready();
+  w.run(5000);
+  assert.equal(w.sent[0].dict.CFG_LANGUAGE, 2);
+  assert.equal(w.last().status, 'Ошибка 401: проверьте токен');
 });

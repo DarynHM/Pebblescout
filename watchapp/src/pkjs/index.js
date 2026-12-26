@@ -11,6 +11,7 @@ var Clay = require('@rebble/clay');
 var clayConfig = require('./config');
 var clayCustom = require('./clay-custom');
 var messageKeys = require('message_keys');
+var i18n = require('./i18n');
 var model = require('./model');
 var nightscout = require('./nightscout');
 
@@ -74,8 +75,20 @@ var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_CO
                      'CFG_SCREEN_1', 'CFG_SCREEN_2', 'CFG_SCREEN_3', 'CFG_SCREEN_4',
                      'CFG_SCREEN_ROUND_1', 'CFG_SCREEN_ROUND_2', 'CFG_SCREEN_ROUND_3'];
 
+function activeWatch() {
+  try { return Pebble.getActiveWatchInfo(); } catch (e) { return null; /* not on every runtime */ }
+}
+
+// The language picked in settings, else the phone's, else the watch's.
+function language() {
+  var watch = activeWatch();
+  return i18n.resolve(readClaySettings().CFG_LANGUAGE,
+                      [typeof navigator !== 'undefined' && navigator ? navigator.language : null,
+                       watch ? watch.language : null]);
+}
+
 // The settings message, or null if nothing has been saved yet: the watch then
-// keeps its own defaults.
+// keeps its own defaults, which are in English.
 function watchSettings() {
   var s = readClaySettings();
   var dict = {};
@@ -91,6 +104,11 @@ function watchSettings() {
     value = parseInt(s[WATCH_NUMBERS[i]], 10);
     if (isNaN(value)) continue;
     dict[WATCH_NUMBERS[i]] = value;
+    any = true;
+  }
+  var lang = language();
+  if (any || lang !== i18n.EN) {
+    dict.CFG_LANGUAGE = lang;
     any = true;
   }
   return any ? dict : null;
@@ -117,9 +135,9 @@ function resendSettings() {
 Pebble.addEventListener('showConfiguration', function () {
   // The page leaves out what the watch in use has no use for, going by its shape. With
   // no watch known, Clay would fail on that, so it gets the page of a Time 2.
-  var watch = null;
-  try { watch = Pebble.getActiveWatchInfo(); } catch (e) { /* not on every runtime */ }
+  var watch = activeWatch();
   clay.meta.activeWatchInfo = watch && watch.platform ? watch : { platform: 'emery', firmware: { major: 4, minor: 0 } };
+  clay.config = i18n.page(language(), clayConfig);
   Pebble.openURL(clay.generateUrl());
 });
 
@@ -245,7 +263,7 @@ function sendNext() {
 }
 
 function sendStatus(text) {
-  var dict = { STATUS_TEXT: text };
+  var dict = { STATUS_TEXT: i18n.status(language(), text) };
   if (s_refreshId) dict.REFRESH_ID = s_refreshId;
   enqueue(dict, false);
 }

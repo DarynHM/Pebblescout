@@ -11,6 +11,7 @@
 #include <pebble.h>
 
 #include "big_digits.h"
+#include "text.h"
 
 // Anything older than this is not presented as a current reading.
 #define STALE_AFTER_SECONDS (15 * 60)
@@ -331,7 +332,7 @@ static int prv_list_max(ListKind kind) {
 // Short problem report from the JS ("Nightscout 401: check token"). Not
 // persisted: it describes the link right now, and clears with the next good
 // data message.
-static char s_status_text[32];
+static char s_status_text[64];  // twice what fits, for two-byte letters
 // Amber: red this small is hard to read on black.
 #define STATUS_COLOUR GColorChromeYellow
 
@@ -375,6 +376,7 @@ typedef struct {
   bool graph_rim;           // the graph round the rim; round watches only
   uint8_t screens[SCREEN_SLOTS];  // ScreenId, in the order swiped through
   bool one_page;            // lists show only their first page
+  uint8_t language;         // Language
 } Settings;
 
 static Settings s_settings;
@@ -408,6 +410,7 @@ static void prv_default_settings(void) {
   };
   memcpy(s_settings.screens, screens, sizeof(screens));
   s_settings.one_page = false;
+  s_settings.language = LANG_UNSET;
 }
 
 static bool prv_animations_on(void) {
@@ -449,6 +452,7 @@ static void prv_load_settings(void) {
   // Partial reads leave the defaults in place for anything the stored struct
   // did not cover, which is what makes adding a setting later non-breaking.
   persist_read_data(SETTINGS_KEY, &s_settings, sizeof(s_settings));
+  s_language = s_settings.language;
 }
 
 static void prv_save_settings(void) {
@@ -779,24 +783,24 @@ static void format_x100(char *buf, size_t len, int value_x100, const char *suffi
 static void format_age(char *buf, size_t len, int seconds) {
   if (seconds < 0) seconds = 0;
   if (seconds < 3600) {
-    snprintf(buf, len, "%dm", seconds / 60);
+    snprintf(buf, len, tr(T_MINUTES), seconds / 60);
   } else if (seconds < 24 * 3600) {
-    snprintf(buf, len, "%dh", seconds / 3600);
+    snprintf(buf, len, tr(T_HOURS), seconds / 3600);
   } else {
-    snprintf(buf, len, "%dd %dh", seconds / 86400, (seconds % 86400) / 3600);
+    snprintf(buf, len, tr(T_DAYS_HOURS), seconds / 86400, (seconds % 86400) / 3600);
   }
 }
 #endif
 
 static void format_minutes(char *buf, size_t len, int seconds) {
   if (seconds < 0) {
-    snprintf(buf, len, "now");
+    snprintf(buf, len, "%s", tr(T_NOW));
   } else if (seconds < 60) {
-    snprintf(buf, len, "now");
+    snprintf(buf, len, "%s", tr(T_NOW));
   } else if (seconds < 3600) {
-    snprintf(buf, len, "%dm", seconds / 60);
+    snprintf(buf, len, tr(T_MINUTES), seconds / 60);
   } else {
-    snprintf(buf, len, "%dh", seconds / 3600);
+    snprintf(buf, len, tr(T_HOURS), seconds / 3600);
   }
 }
 
@@ -1077,8 +1081,8 @@ static void draw_graph(GContext *ctx, GRect box) {
   }
 
   if (s_snap.history_len <= 0 && pred_iob_len <= 0 && pred_uam_len <= 0) {
-    draw_text(ctx, "collecting history...",
-              fonts_get_system_font(FONT_KEY_GOTHIC_14),
+    draw_text(ctx, tr(T_COLLECTING),
+              ui_font(UI_14),
               GRect(box.origin.x, box.origin.y + box.size.h / 2 - 10, box.size.w, 18),
               GColorDarkGray, GTextAlignmentCenter);
     return;
@@ -1298,8 +1302,8 @@ static void draw_waiting(GContext *ctx, GRect bounds) {
   // The JS says why nothing is arriving - no URL set, a rejected token - which
   // is far more use on this screen than an open-ended wait.
   const bool problem = s_status_text[0] != '\0';
-  draw_text(ctx, problem ? s_status_text : "Waiting for Nightscout",
-            fonts_get_system_font(FONT_KEY_GOTHIC_18),
+  draw_text(ctx, problem ? s_status_text : tr(T_WAITING),
+            ui_font(UI_18),
             GRect(8, bounds.size.h / 2, bounds.size.w - 16, 48),
             problem ? STATUS_COLOUR : GColorLightGray, GTextAlignmentCenter);
   if (problem) return;
@@ -1497,9 +1501,9 @@ static void draw_main(Layer *layer, GContext *ctx) {
   int age_seconds = (int)(time(NULL) - (time_t)s_snap.bg_epoch);
   bool stale = age_seconds > STALE_AFTER_SECONDS;
 
-  GFont f14 = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont f14 = ui_font(UI_14);
+  GFont f18 = ui_font(UI_18);
+  GFont f18b = ui_font(UI_18_BOLD);
   const int detail_h = 22;
 
   // A failing fetch always gets the footer, even with the pump line turned
@@ -1524,16 +1528,16 @@ static void draw_main(Layer *layer, GContext *ctx) {
   static char value_buf[12];
   format_value(value_buf, sizeof(value_buf), s_snap.bg_mgdl, mmol);
 
-  static char age_buf[12];
+  static char age_buf[20];
   format_minutes(age_buf, sizeof(age_buf), age_seconds);
-  const char *age_text = stale ? "STALE" : age_buf;
+  const char *age_text = stale ? tr(T_STALE) : age_buf;
   GColor age_colour = stale ? GColorRed : GColorLightGray;
 
   // Restored from flash and the phone has not answered yet. Marked with a
   // trailing dot, the same convention row 3 uses for a suggested-only loop, so
   // "old because the link is down" reads differently from "old because it is
   // old". Cleared by the first live message.
-  static char age_cached_buf[16];
+  static char age_cached_buf[24];
   if (s_from_cache) {
     snprintf(age_cached_buf, sizeof(age_cached_buf), "%s .", age_text);
     age_text = age_cached_buf;
@@ -1567,8 +1571,10 @@ static void draw_main(Layer *layer, GContext *ctx) {
     draw_trend_arrow(ctx, prv_nudged(GPoint(24, info_y + 18)), s_snap.trend, value_colour);
     draw_text(ctx, delta_buf, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
               GRect(46, info_y, 74, 34), delta_colour, GTextAlignmentLeft);
-    draw_text(ctx, age_text, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-              GRect(w - 82, info_y + 3, 78, 30), age_colour, GTextAlignmentRight);
+    // Cut short, the age could not be told: smaller type instead, for a long word.
+    const bool fits = measure_w(age_text, ui_font(UI_24_BOLD), w) <= 78;
+    draw_text(ctx, age_text, fits ? ui_font(UI_24_BOLD) : f18b,
+              GRect(w - 82, info_y + (fits ? 3 : 8), 78, 30), age_colour, GTextAlignmentRight);
     y = rows_top;
   } else {
     GFont value_font = fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD);
@@ -1629,7 +1635,7 @@ static void draw_main(Layer *layer, GContext *ctx) {
     } else {
       // Nothing fits inline. Fall back to the stacked right-hand column, which always fits, rather
       // than clipping either value.
-      draw_text(ctx, age_text, age_fonts[0], GRect(w - 66, top + 6, 62, detail_h),
+      draw_text(ctx, age_text, age_fonts[measure_w(age_text, f18b, w) <= 62 ? 0 : 1], GRect(w - 66, top + 6, 62, detail_h),
                 age_colour, GTextAlignmentRight);
       draw_text(ctx, delta_buf, f18b, GRect(w - 66, top + 26, 62, detail_h),
                 delta_colour, GTextAlignmentRight);
@@ -1644,27 +1650,27 @@ static void draw_main(Layer *layer, GContext *ctx) {
     y += 22;
     static char iob_buf[16];
     if (s_snap.has_iob) {
-      format_x100(iob_buf, sizeof(iob_buf), s_snap.iob_x100, "U");
+      format_x100(iob_buf, sizeof(iob_buf), s_snap.iob_x100, tr(T_UNITS));
     } else {
-      snprintf(iob_buf, sizeof(iob_buf), "--U");
+      snprintf(iob_buf, sizeof(iob_buf), "--%s", tr(T_UNITS));
     }
     draw_text(ctx, iob_buf, f18, GRect(4, row2_y, 68, detail_h),
               GColorWhite, GTextAlignmentLeft);
 
     static char cob_buf[16];
     if (s_snap.cob_g < 0) {
-      snprintf(cob_buf, sizeof(cob_buf), "--g");
+      snprintf(cob_buf, sizeof(cob_buf), "%s", tr(T_GRAMS_UNKNOWN));
     } else {
-      snprintf(cob_buf, sizeof(cob_buf), "%dg", s_snap.cob_g);
+      snprintf(cob_buf, sizeof(cob_buf), tr(T_GRAMS), s_snap.cob_g);
     }
     draw_text(ctx, cob_buf, f18, GRect(72, row2_y, 56, detail_h),
               GColorWhite, GTextAlignmentCenter);
 
     static char basal_buf[20];
     if (s_snap.basal_x100 >= 0) {
-      format_x100(basal_buf, sizeof(basal_buf), s_snap.basal_x100, "U/h");
+      format_x100(basal_buf, sizeof(basal_buf), s_snap.basal_x100, tr(T_UNITS_PER_H));
     } else {
-      snprintf(basal_buf, sizeof(basal_buf), "--U/h");
+      snprintf(basal_buf, sizeof(basal_buf), "--%s", tr(T_UNITS_PER_H));
     }
     // A running temp basal is highlighted: it is the thing most worth noticing
     // at a glance, since it means the loop is actively intervening.
@@ -1677,32 +1683,34 @@ static void draw_main(Layer *layer, GContext *ctx) {
   if (s_settings.show_loop_row) {
     const int row3_y = y;
     y += 22;
-    static char loop_buf[24];
+    static char loop_buf[32];
     GColor loop_colour = GColorDarkGray;
     if (s_snap.loop_epoch > 0) {
       int loop_age = (int)(time(NULL) - (time_t)s_snap.loop_epoch);
-      static char loop_age_buf[12];
+      static char loop_age_buf[20];
       format_minutes(loop_age_buf, sizeof(loop_age_buf), loop_age);
       // Always "Loop", so the row states what it is the age of. A run that only
       // produced a suggestion and changed nothing on the pump is marked with a
       // trailing dot and a dimmer green, rather than a separate word ("Sugg")
       // that means nothing without the loop's source in front of you.
       bool enacted = s_snap.loop_state == 2;
-      snprintf(loop_buf, sizeof(loop_buf), "Loop %s%s", loop_age_buf, enacted ? "" : " .");
+      snprintf(loop_buf, sizeof(loop_buf), tr(T_LOOP), loop_age_buf, enacted ? "" : " .");
       if (loop_age > LOOP_WARN_MINUTES * 60) {
         loop_colour = GColorRed;
       } else {
         loop_colour = enacted ? GColorGreen : GColorIslamicGreen;
       }
     } else {
-      snprintf(loop_buf, sizeof(loop_buf), "No loop data");
+      snprintf(loop_buf, sizeof(loop_buf), "%s", tr(T_NO_LOOP));
     }
-    draw_text(ctx, loop_buf, f18, GRect(4, row3_y, 96, detail_h),
+    int loop_w = measure_w(loop_buf, f18, w) + 2;  // over 96 in some languages
+    if (loop_w < 80) loop_w = 80;
+    draw_text(ctx, loop_buf, f18, GRect(4, row3_y, loop_w, detail_h),
               loop_colour, GTextAlignmentLeft);
 
     if (s_snap.profile_text[0] != '\0') {
       draw_text(ctx, s_snap.profile_text, f18,
-                GRect(w - 116, row3_y, 112, 22),
+                GRect(4 + loop_w, row3_y, w - 8 - loop_w, 22),
                 s_snap.temp_profile ? GColorVividCerulean : GColorLightGray,
                 GTextAlignmentRight);
     }
@@ -1740,16 +1748,16 @@ static void draw_main(Layer *layer, GContext *ctx) {
   }
 
   if (s_snap.reservoir_x10 >= 0) {
-    static char res_buf[24];
-    snprintf(res_buf, sizeof(res_buf), "Reservoir %d.%dU",
+    static char res_buf[40];
+    snprintf(res_buf, sizeof(res_buf), tr(T_RESERVOIR),
              s_snap.reservoir_x10 / 10, s_snap.reservoir_x10 % 10);
     draw_text(ctx, res_buf, f14, GRect(4, footer_y + 2, 108, 18),
               GColorLightGray, GTextAlignmentLeft);
   }
 
   if (s_snap.pump_battery >= 0) {
-    static char bat_buf[24];
-    snprintf(bat_buf, sizeof(bat_buf), "Pump bat %d%%", s_snap.pump_battery);
+    static char bat_buf[32];
+    snprintf(bat_buf, sizeof(bat_buf), tr(T_PUMP_BAT), s_snap.pump_battery);
     draw_text(ctx, bat_buf, f14, GRect(w - 96, footer_y + 2, 92, 18),
               GColorLightGray, GTextAlignmentRight);
   }
@@ -1779,7 +1787,7 @@ static void root_update_proc(Layer *layer, GContext *ctx) {
 
 static void draw_section_label(GContext *ctx, const char *text, int y, int w) {
   // Round: up against the centre line, with what belongs to it on the other side.
-  draw_text(ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+  draw_text(ctx, text, ui_font(UI_14_BOLD),
             PBL_IF_ROUND_ELSE(GRect(0, y, w / 2 - 4, 16), GRect(4, y, w - 8, 16)),
             GColorLightGray, PBL_IF_ROUND_ELSE(GTextAlignmentRight, GTextAlignmentLeft));
 }
@@ -1793,10 +1801,13 @@ static void draw_section_label(GContext *ctx, const char *text, int y, int w) {
 static void draw_cell(GContext *ctx, int col, int y, const char *label, const char *value,
                       GColor colour) {
   const int x = col == 0 ? 4 : 4 + DETAIL_COL_W + 4;
-  draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-            GRect(x, y, DETAIL_COL_W, 16), GColorLightGray, GTextAlignmentLeft);
-  draw_text(ctx, value, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-            GRect(x, y + 11, DETAIL_COL_W, 22), colour, GTextAlignmentLeft);
+  // The app's own fonts have taller digits, and letters that reach lower. Chinese and
+  // Japanese ones fill the whole line.
+  const bool dense = s_language == LANG_ZH || s_language == LANG_JA;
+  draw_text(ctx, label, ui_font(UI_14),
+            GRect(x, y - (dense ? 1 : 0), DETAIL_COL_W, 16), GColorLightGray, GTextAlignmentLeft);
+  draw_text(ctx, value, ui_font(UI_18_BOLD),
+            GRect(x, y + (dense ? 14 : (prv_own_fonts() ? 13 : 11)), DETAIL_COL_W, 22), colour, GTextAlignmentLeft);
 }
 
 static void draw_age_cell(GContext *ctx, int col, int y, const char *label, int32_t epoch,
@@ -1837,23 +1848,23 @@ static void draw_details(Layer *layer, GContext *ctx) {
   // that run is overdue they are greyed together, as the main screen greys a
   // stale reading: an old decision must not read as the current one.
   int y = top;
-  draw_section_label(ctx, "LOOP", y, w);
+  draw_section_label(ctx, tr(T_LOOP_HEAD), y, w);
   const bool has_loop = s_snap.loop_epoch > 0;
   bool loop_stale = true;
-  static char loop_age_buf[16];
+  static char loop_age_buf[24];
   GColor loop_age_colour = GColorDarkGray;
   if (has_loop) {
     const int loop_age = (int)(now - (time_t)s_snap.loop_epoch);
     const bool enacted = s_snap.loop_state == 2;
-    static char mins[12];
+    static char mins[20];
     format_minutes(mins, sizeof(mins), loop_age);
     snprintf(loop_age_buf, sizeof(loop_age_buf), "%s%s", mins, enacted ? "" : " .");
     loop_stale = loop_age > LOOP_WARN_MINUTES * 60;
     loop_age_colour = loop_stale ? GColorRed : (enacted ? GColorGreen : GColorIslamicGreen);
   } else {
-    snprintf(loop_age_buf, sizeof(loop_age_buf), "No loop data");
+    snprintf(loop_age_buf, sizeof(loop_age_buf), "%s", tr(T_NO_LOOP_HEAD));
   }
-  draw_text(ctx, loop_age_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+  draw_text(ctx, loop_age_buf, ui_font(UI_14_BOLD),
             GRect(w / 2, y, w / 2 - 4, 16), loop_age_colour, GTextAlignmentRight);
   y += 16;
 
@@ -1871,8 +1882,8 @@ static void draw_details(Layer *layer, GContext *ctx) {
   } else {
     snprintf(target_buf, sizeof(target_buf), "--");
   }
-  draw_cell(ctx, 0, y, "Eventual", eventual_buf, value_colour);
-  draw_cell(ctx, 1, y, "Target", target_buf, value_colour);
+  draw_cell(ctx, 0, y, tr(T_EVENTUAL), eventual_buf, value_colour);
+  draw_cell(ctx, 1, y, tr(T_TARGET), target_buf, value_colour);
   y += 34;
 
   static char sens_buf[12];
@@ -1881,34 +1892,34 @@ static void draw_details(Layer *layer, GContext *ctx) {
   } else {
     snprintf(sens_buf, sizeof(sens_buf), "--");
   }
-  draw_cell(ctx, 0, y, "Autosens", sens_buf, value_colour);
+  draw_cell(ctx, 0, y, tr(T_AUTOSENS), sens_buf, value_colour);
 
   // Time left on the running temp basal, counted down from the end time the
   // pump reported - so it stays right between messages.
-  static char temp_buf[16];
+  static char temp_buf[24];
   GColor temp_colour = value_colour;
   if (!s_snap.tbr_active) {
-    snprintf(temp_buf, sizeof(temp_buf), has_loop ? "none" : "--");
+    snprintf(temp_buf, sizeof(temp_buf), "%s", has_loop ? tr(T_TEMP_NONE) : "--");
     temp_colour = GColorDarkGray;
   } else if (s_det.tbr_end > 0) {
     const int left = (int)((time_t)s_det.tbr_end - now);
     if (left > 0) {
-      snprintf(temp_buf, sizeof(temp_buf), "%dm left", (left + 59) / 60);
+      snprintf(temp_buf, sizeof(temp_buf), tr(T_TEMP_LEFT), (left + 59) / 60);
       if (!loop_stale) temp_colour = GColorCyan;
     } else {
-      snprintf(temp_buf, sizeof(temp_buf), "ended");
+      snprintf(temp_buf, sizeof(temp_buf), "%s", tr(T_TEMP_ENDED));
       temp_colour = GColorLightGray;
     }
   } else if (s_snap.basal_x100 >= 0) {
-    format_x100(temp_buf, sizeof(temp_buf), s_snap.basal_x100, "U/h");
+    format_x100(temp_buf, sizeof(temp_buf), s_snap.basal_x100, tr(T_UNITS_PER_H));
   } else {
-    snprintf(temp_buf, sizeof(temp_buf), "running");
+    snprintf(temp_buf, sizeof(temp_buf), "%s", tr(T_TEMP_RUNNING));
   }
-  draw_cell(ctx, 1, y, "Temp basal", temp_buf, temp_colour);
+  draw_cell(ctx, 1, y, tr(T_TEMP_BASAL), temp_buf, temp_colour);
   y += 34;
 
   if (s_det.reason[0] != '\0') {
-    draw_text(ctx, s_det.reason, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+    draw_text(ctx, s_det.reason, ui_font(UI_14),
               GRect(4, y, w - 8, 16), loop_stale ? GColorDarkGray : GColorLightGray,
               GTextAlignmentLeft);
   }
@@ -1920,23 +1931,23 @@ static void draw_details(Layer *layer, GContext *ctx) {
 
   // --- Site ages -----------------------------------------------------------------
   // Absolute epochs, so these stay right however old the last message is.
-  draw_section_label(ctx, "SITE", y, w);
+  draw_section_label(ctx, tr(T_SITE_HEAD), y, w);
   y += 16;
-  static char cage_buf[12], sage_buf[12], iage_buf[12], bage_buf[12];
-  draw_age_cell(ctx, 0, y, "Cannula", s_det.cage, CAGE_WARN_H, CAGE_URGENT_H,
+  static char cage_buf[20], sage_buf[20], iage_buf[20], bage_buf[20];
+  draw_age_cell(ctx, 0, y, tr(T_CANNULA), s_det.cage, CAGE_WARN_H, CAGE_URGENT_H,
                 cage_buf, sizeof(cage_buf));
-  draw_age_cell(ctx, 1, y, "Sensor", s_det.sage, 0, 0, sage_buf, sizeof(sage_buf));
+  draw_age_cell(ctx, 1, y, tr(T_SENSOR), s_det.sage, 0, 0, sage_buf, sizeof(sage_buf));
   y += 34;
-  draw_age_cell(ctx, 0, y, "Insulin", s_det.iage, IAGE_WARN_H, IAGE_URGENT_H,
+  draw_age_cell(ctx, 0, y, tr(T_INSULIN), s_det.iage, IAGE_WARN_H, IAGE_URGENT_H,
                 iage_buf, sizeof(iage_buf));
-  draw_age_cell(ctx, 1, y, "Pump battery", s_det.bage, 0, 0, bage_buf, sizeof(bage_buf));
+  draw_age_cell(ctx, 1, y, tr(T_PUMP_BATTERY), s_det.bage, 0, 0, bage_buf, sizeof(bage_buf));
 
   // A failing fetch shows here too: everything above is ageing.
   if (s_status_text[0] != '\0') {
     const int footer_y = bounds.size.h - 22;
     graphics_context_set_stroke_color(ctx, GColorDarkGray);
     graphics_draw_line(ctx, GPoint(0, footer_y), GPoint(w, footer_y));
-    draw_text(ctx, s_status_text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+    draw_text(ctx, s_status_text, ui_font(UI_14),
               GRect(4, footer_y + 2, w - 8, 18), STATUS_COLOUR, GTextAlignmentCenter);
   }
 }
@@ -2008,9 +2019,9 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   const bool readings = kind == LIST_READINGS;
   const bool mmol = prv_use_mmol();
   const int n = s_lists.n[kind];
-  GFont f14 = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont f14 = ui_font(UI_14);
+  GFont f18 = ui_font(UI_18);
+  GFont f18b = ui_font(UI_18_BOLD);
 
   const bool has_status = s_status_text[0] != '\0';
   const int bottom = dy + bounds.size.h - (has_status ? PBL_IF_ROUND_ELSE(54, 22)
@@ -2065,8 +2076,8 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
     }
     draw_text(ctx, time_text, f18b, GRect(left + dx, y, 56, 22), GColorWhite, GTextAlignmentLeft);
 
-    static char mins_buf[12];
-    static char ago_buf[24];
+    static char mins_buf[20];
+    static char ago_buf[36];
     format_minutes(mins_buf, sizeof(mins_buf), (int)(now - at));
     snprintf(ago_buf, sizeof(ago_buf), "%s%s", mins_buf, smb ? "  SMB" : "");
     if (readings && i + 1 < n) {
@@ -2082,7 +2093,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
         snprintf(ago_buf, sizeof(ago_buf), "%s  %s", mins_buf, delta_buf);
       }
     }
-    draw_text(ctx, ago_buf, f14, GRect(left + PBL_IF_ROUND_ELSE(48, 58) + dx, y + 4, 70, 18),
+    draw_text(ctx, ago_buf, f14, GRect(left + PBL_IF_ROUND_ELSE(48, 58) + dx, y + 4, PBL_IF_ROUND_ELSE(76, 84), 18),
               GColorLightGray, GTextAlignmentLeft);
 
     static char amount_buf[16];
@@ -2091,10 +2102,10 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       format_value(amount_buf, sizeof(amount_buf), value, mmol);
       amount_colour = colour_for_bg(value);
     } else if (bolus) {
-      format_x100(amount_buf, sizeof(amount_buf), value, "U");
+      format_x100(amount_buf, sizeof(amount_buf), value, tr(T_UNITS));
       amount_colour = smb ? GColorPictonBlue : BOLUS_COLOUR;
     } else {
-      snprintf(amount_buf, sizeof(amount_buf), "%dg", value);
+      snprintf(amount_buf, sizeof(amount_buf), tr(T_GRAMS), value);
       amount_colour = GColorChromeYellow;
     }
     draw_text(ctx, amount_buf, smb ? f18 : f18b, GRect(right - 66 + dx, y, 66, 22),
@@ -2105,18 +2116,18 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   if (s_settings.show_time) draw_time_bar_at(ctx, w, dy + TIME_BAR_Y);
 
   if (header) {
-  static const char *const LABELS[LIST_KINDS] = { "INSULIN", "CARBS", "READINGS" };
-  draw_section_label(ctx, LABELS[kind], top, w);
+  static const TextId LABELS[LIST_KINDS] = { T_LIST_INSULIN, T_LIST_CARBS, T_LIST_READINGS };
+  draw_section_label(ctx, tr(LABELS[kind]), top, w);
   // The period the list covers; the edge arrows show whether there is more. Kept to
   // one page they cannot, so the title says how much is missing instead: a short list
   // must not pass for the whole day. A full insulin or carb list may itself be cut off.
   const int shown = pages == 1 && n > rows1 ? rows1 : n;
-  static char period[16];
+  static char period[20];
   if (shown < n) {
-    snprintf(period, sizeof(period), "%d of %d%s", shown, n,
+    snprintf(period, sizeof(period), tr(T_SHOWN_OF), shown, n,
              !readings && n == prv_list_max(kind) ? "+" : "");
   } else {
-    snprintf(period, sizeof(period), "%s", readings ? "last 2h" : "last 24h");
+    snprintf(period, sizeof(period), "%s", tr(readings ? T_LAST_2H : T_LAST_24H));
   }
   draw_text(ctx, period, f14, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), top, w / 2 - 4, 16),
             shown < n ? GColorLightGray : PBL_IF_ROUND_ELSE(GColorLightGray, GColorDarkGray),
@@ -2126,7 +2137,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   // screen's treatment row: IOB over the insulin list, COB over the carbs.
   // Over the readings, the average and range of the ones this list can show.
   int y = top + 16;
-  static char total_buf[20];
+  static char total_buf[32];
 #ifdef PBL_ROUND
   bool split = false;  // two figures, either side of the centre line
 #endif
@@ -2147,7 +2158,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       format_value(avg, sizeof(avg), (int)((sum + shown / 2) / shown), mmol);
       format_value(lo_buf, sizeof(lo_buf), lo, mmol);
       format_value(hi_buf, sizeof(hi_buf), hi, mmol);
-      snprintf(total_buf, sizeof(total_buf), "Avg %s", avg);
+      snprintf(total_buf, sizeof(total_buf), tr(T_AVG), avg);
       snprintf(range, sizeof(range), "%s - %s", lo_buf, hi_buf);
       draw_text(ctx, range, f18, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), y, w / 2 - 4, 22),
                 GColorLightGray, PBL_IF_ROUND_ELSE(GTextAlignmentLeft, GTextAlignmentRight));
@@ -2155,18 +2166,20 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       split = true;
 #endif
     } else {
-      snprintf(total_buf, sizeof(total_buf), "Avg --");
+      snprintf(total_buf, sizeof(total_buf), tr(T_AVG), "--");
     }
   } else if (bolus) {
     if (s_snap.has_iob) {
-      static char units[12];
-      format_x100(units, sizeof(units), s_snap.iob_x100, "U");
+      static char units[20];
+      format_x100(units, sizeof(units), s_snap.iob_x100, tr(T_UNITS));
       snprintf(total_buf, sizeof(total_buf), "IOB %s", units);
     } else {
       snprintf(total_buf, sizeof(total_buf), "IOB --");
     }
   } else if (s_snap.cob_g >= 0) {
-    snprintf(total_buf, sizeof(total_buf), "COB %dg", s_snap.cob_g);
+    static char grams[12];
+    snprintf(grams, sizeof(grams), tr(T_GRAMS), s_snap.cob_g);
+    snprintf(total_buf, sizeof(total_buf), "COB %s", grams);
   } else {
     snprintf(total_buf, sizeof(total_buf), "COB --");
   }
@@ -2182,8 +2195,8 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   }
 
   if (header && (!s_lists.known[kind] || n == 0)) {
-    draw_text(ctx, !s_lists.known[kind] ? "Not available"
-                   : (readings ? "No readings" : (bolus ? "No insulin" : "No carbs")),
+    draw_text(ctx, tr(!s_lists.known[kind] ? T_NOT_AVAILABLE
+                      : (readings ? T_NO_READINGS : (bolus ? T_NO_INSULIN : T_NO_CARBS))),
               f18, GRect(4, rows_top + 8, w - 8, 22), GColorLightGray, GTextAlignmentCenter);
   }
 
@@ -2628,6 +2641,15 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     int32_t units = tuple_to_int32(t);
     if (units >= UNITS_FOLLOW_SERVER && units <= UNITS_MMOL) {
       s_settings.units = (uint8_t)units;
+      changed = true;
+    }
+  }
+  // Never "automatic": the phone sends the language it works out to.
+  if ((t = dict_find(iter, MESSAGE_KEY_CFG_LANGUAGE))) {
+    const int32_t language = tuple_to_int32(t);
+    if (language >= LANG_EN && language < LANG_END) {
+      s_settings.language = (uint8_t)language;
+      s_language = s_settings.language;
       changed = true;
     }
   }
@@ -3515,6 +3537,7 @@ static void deinit(void) {
   for (int i = 0; i < LIST_KINDS; i++) window_destroy(s_list_window[i]);
   if (s_details_window) window_destroy(s_details_window);
   window_destroy(s_window);
+  ui_fonts_unload();
 }
 
 int main(void) {

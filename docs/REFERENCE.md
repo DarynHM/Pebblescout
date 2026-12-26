@@ -42,8 +42,24 @@ differ, so both can be installed side by side.
 | 1st to 4th screen | Information, Insulin, Carbs, Readings | The screens after the main one, in the order you reach them. **None** hides a screen. Picking one that is already in another position swaps the two. A round watch has no Information screen, so it has three positions and its own saved order. |
 | One page per screen | off | The insulin, carb and readings lists show only the newest entries that fit, with no scrolling. |
 | **App** | | |
+| Language | Automatic | For the watch and this page. Automatic follows the phone, or the watch if the phone does not say. The page itself changes the next time it is opened. |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
 | BACK closes app | off | Off, BACK goes back one screen, as UP does. |
+
+### Languages
+
+English, German, Spanish, French, Russian, Chinese (Simplified) and Japanese. The watch's text is in
+`src/c/text.h` and the phone's (settings page, problem reports) in `src/pkjs/i18n.js`; the notes at the top
+of each say how to add a language.
+
+The watch's own fonts have only Latin letters without a language pack, so the app brings fonts
+(`resources/fonts`, SIL Open Font License) for the other three: PT Sans Narrow for Russian, and Noto Sans for
+Chinese and Japanese, cut down by `tools/gen_cjk_fonts.py` to the characters the app uses. Run that again
+after changing any Chinese or Japanese text. A Nightscout profile name in Chinese or Japanese shows as
+boxes, whatever the language.
+
+What other watchfaces show from Pebblescout stays in English, since they use the watch's own fonts. IOB,
+COB, SMB and Autosens are not translated, and the loop's reasoning is shown as the loop wrote it.
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
 reading and how fresh it is. Every row you hide hands its height to the graph, or with the graph off, to the glucose value.
@@ -309,6 +325,7 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 63 | `CFG_BACK_CLOSES` | Clay toggle, off by default; 1 makes BACK close the app from any screen. |
 | 61, 62 | `CFG_RANGE_LOW`, `CFG_RANGE_HIGH` | Phone-only, as typed; the watch is sent `LOW_MGDL` and `HIGH_MGDL`. |
 | 64 | `CFG_GRAPH_LINE` | Clay toggle, off by default; 1 joins the readings with a line. Ignored on a round watch. |
+| 75 | `CFG_LANGUAGE` | 1 English, 2 Russian, 3 German, 4 French, 5 Spanish, 6 Chinese (Simplified), 7 Japanese. Sent as the language it works out to, never as "automatic". |
 | 65 | `CFG_GRAPH_LINE_ROUND` | The same for a round watch, on by default. |
 | 66 | `CFG_GRAPH_RIM` | Clay toggle; 1 draws the graph round the rim. Ignored on a rectangular watch. |
 | 67–70 | `CFG_SCREEN_1` … `_4` | Clay selects: the screen in each position after the main one. 0 = none, 1 = Information (details), 2 = insulin, 3 = carbs, 4 = readings. Ignored on a round watch. |
