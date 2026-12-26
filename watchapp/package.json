@@ -145,6 +145,14 @@
       "CFG_GRAPH_LINE": 64,
       "CFG_GRAPH_LINE_ROUND": 65,
       "CFG_GRAPH_RIM": 66,
+      "CFG_SCREEN_1": 67,
+      "CFG_SCREEN_2": 68,
+      "CFG_SCREEN_3": 69,
+      "CFG_SCREEN_4": 70,
+      "CFG_SCREEN_ROUND_1": 71,
+      "CFG_SCREEN_ROUND_2": 72,
+      "CFG_SCREEN_ROUND_3": 73,
+      "CFG_ONE_PAGE": 74,
       "CFG_LANGUAGE": 75
     },
     "resources": {

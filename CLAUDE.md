@@ -94,7 +94,9 @@ are display toggles (`CFG_SHOW_TIME`, `_TREATMENT_ROW`, `_LOOP_ROW`, `_PUMP`, `_
 `_PREDICTIONS`), handled by the `toggles[]` table in `handle_settings_message`, as is 59
 `CFG_ANIMATIONS` (`Settings.animations`, default on), 63 `CFG_BACK_CLOSES` (`Settings.back_closes`, default
 off), 64 `CFG_GRAPH_LINE` (default off), 65 `CFG_GRAPH_LINE_ROUND` (the same switch on a round watch, default on)
-and 66 `CFG_GRAPH_RIM` (default off). The line only ever joins neighbouring buckets, never across a gap.
+and 66 `CFG_GRAPH_RIM` (default off). 67–70 `CFG_SCREEN_1`–`_4` are the screens after the main one, by position (`ScreenId`,
+0 = none; `Settings.screens`), and 71–73 `CFG_SCREEN_ROUND_1`–`_3` the same for a round watch, which has no
+details screen. 74 `CFG_ONE_PAGE` (default off) keeps each list to its first page. The line only ever joins neighbouring buckets, never across a gap.
 61/62 `CFG_RANGE_LOW`/`_HIGH` are
 phone-only too: `model.resolveRange()` turns them, Nightscout's thresholds and the 5.0-9.0 default into
 `LOW_MGDL`/`HIGH_MGDL`, always both or neither, for the watch and the plugin's gauge alike.
@@ -227,7 +229,9 @@ permissions it had.
 Five `Window`s, each one `Layer` with an update proc — immediate-mode drawing, no child layers:
 main (`root_update_proc`) → details (`details_update_proc`: loop decision and consumable ages) →
 boluses → carbs → readings (all three `draw_list`, the window's `ListKind` in its user data). All are created at
-init; `prv_show_next()` pushes the next one on swipe left or DOWN (long DOWN on the main screen in
+init. That is the default order: `prv_next_screen()` follows `s_settings.screens`, where any but the main screen can be
+moved or hidden, and skips empty and repeated positions, since a window already on the stack must not be pushed
+again. A changed order pops back to the main screen. `prv_show_next()` pushes the next one on swipe left or DOWN (long DOWN on the main screen in
 demo). Swipe right or BACK pops one screen, and from the main screen exits: the same flow as
 Pebble's own settings, so it stays the default. With `back_closes` set, BACK exits from
 any. UP pops one screen either way, but never exits. On a list screen, swipe up/down or UP/DOWN pages it (`prv_list_scroll`); DOWN on the
@@ -236,7 +240,8 @@ by page index (`s_list_page`), not first row: only page 1 has the header (title,
 IOB / COB / readings-average line), so later pages hold more rows (`s_list_rows1` vs
 `s_list_rowsn`, both from the last draw) and the last page may be short. The insulin
 list shows current IOB, the carb list current COB, and the readings list the average and range of
-the readings it holds.
+the readings it holds. With `one_page` set every list has one page, and one that does not fit says so
+in place of its period (`7 of 24`): a safety property, so a short list never passes for the whole day.
 
 Edge arrows (`draw_hints`, drawn by every screen's update proc) show which ways a swipe leads:
 right where there is a next screen, left where there is one to go back to (not on the main screen,

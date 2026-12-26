@@ -521,6 +521,42 @@ test('the settings page works on a rectangular watch, which has no rim option', 
   assert.equal(items.CFG_GRAPH_LINE.disabled, false);
 });
 
+test('a screen picked twice on the settings page swaps places, and None hides one', function () {
+  var values = { CFG_SHOW_GRAPH: true, CFG_SCREEN_1: '1', CFG_SCREEN_2: '2', CFG_SCREEN_3: '3', CFG_SCREEN_4: '4' };
+  var items = settingsPage(values);
+  function order() { return [1, 2, 3, 4].map(function (n) { return values['CFG_SCREEN_' + n]; }).join(''); }
+  items.CFG_SCREEN_1.set('4');
+  assert.equal(order(), '4231');
+  items.CFG_SCREEN_3.set('0');
+  items.CFG_SCREEN_2.set('0');
+  assert.equal(order(), '4001', 'two positions may both be empty');
+  items.CFG_SCREEN_2.set('4');
+  assert.equal(order(), '0401', 'moved into an empty position, it leaves the old one empty');
+  items.CFG_SCREEN_1.set('3');
+  assert.equal(order(), '3401', 'a hidden screen can be brought back');
+});
+
+test('the screens offered are the ones the watch knows, by the same numbers', function () {
+  var c = fs.readFileSync(path.join(SRC, '..', 'c', 'main.c'), 'utf8');
+  assert.ok(c.indexOf('SCREEN_NONE = 0, SCREEN_DETAILS, SCREEN_BOLUS, SCREEN_CARBS, SCREEN_READINGS, SCREEN_IDS') > 0);
+  require('../src/pkjs/config').forEach(function (section) {
+    (section.items || []).forEach(function (item) {
+      if (!/^CFG_SCREEN_/.test(item.messageKey || '')) return;
+      var offered = item.options.map(function (o) { return o.label + o.value; });
+      var lists = ['Insulin2', 'Carbs3', 'Readings4', 'None0'];
+      assert.deepEqual(offered, /ROUND/.test(item.messageKey) ? lists : ['Information1'].concat(lists));
+    });
+  });
+});
+
+test('the screen order reaches the watch as numbers, hidden positions included', function () {
+  var w = world();
+  w.saved = { CFG_SCREEN_1: '4', CFG_SCREEN_2: '0', CFG_ONE_PAGE: true };
+  w.ready();
+  w.run(1000);
+  assert.deepEqual(Object.assign({}, w.sent[0].dict), { CFG_SCREEN_1: 4, CFG_SCREEN_2: 0, CFG_ONE_PAGE: 1, CFG_LANGUAGE: 1 });
+});
+
 // The page as the phone opens it: the real Clay, given what index.js gives it.
 function openedPage(watch, stored) {
   var handlers = {};
@@ -576,8 +612,12 @@ test('each watch gets the settings that apply to it, with the line on by default
   assert.ok(!('CFG_GRAPH_LINE' in round));
   assert.equal(time2.CFG_GRAPH_LINE, false);
   assert.ok(!('CFG_GRAPH_RIM' in time2) && !('CFG_GRAPH_LINE_ROUND' in time2));
+  // The Information screen, and so a fourth position, is the Time 2's alone.
+  assert.deepEqual([time2.CFG_SCREEN_1, time2.CFG_SCREEN_2, time2.CFG_SCREEN_3, time2.CFG_SCREEN_4], ['1', '2', '3', '4']);
+  assert.deepEqual([round.CFG_SCREEN_ROUND_1, round.CFG_SCREEN_ROUND_2, round.CFG_SCREEN_ROUND_3], ['2', '3', '4']);
+  assert.ok(!('CFG_SCREEN_1' in round) && !('CFG_SCREEN_ROUND_1' in time2));
   // Everything else is on both pages, and with no watch known the page still opens.
-  assert.equal(Object.keys(round).length, Object.keys(time2).length + 1);
+  assert.equal(Object.keys(round).length, Object.keys(time2).length);
   assert.deepEqual(openedPage(null).defaults, time2);
 });
 

@@ -59,6 +59,7 @@ typedef enum {
   X(T_LIST_READINGS, "READINGS",               "ГЛЮКОЗА") \
   X(T_LAST_2H,       "last 2h",                "за 2 ч") \
   X(T_LAST_24H,      "last 24h",               "за 24 ч") \
+  X(T_SHOWN_OF,      "%d of %d%s",             "%d из %d%s") \
   X(T_AVG,           "Avg %s",                 "Средн. %s") \
   X(T_NOT_AVAILABLE, "Not available",          "Недоступно") \
   X(T_NO_READINGS,   "No readings",            "Нет показаний") \

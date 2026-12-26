@@ -68,9 +68,12 @@ function nsConfig() {
 // is not either, because the watch is sent the one it works out to.
 var WATCH_TOGGLES = ['CFG_SHOW_TIME', 'CFG_SHOW_TREATMENT_ROW', 'CFG_SHOW_LOOP_ROW', 'CFG_SHOW_PUMP',
                      'CFG_SHOW_GRAPH', 'CFG_SHOW_INSULIN', 'CFG_SHOW_BOLUSES', 'CFG_SHOW_PREDICTIONS',
-                     'CFG_ANIMATIONS', 'CFG_BACK_CLOSES', 'CFG_GRAPH_LINE', 'CFG_GRAPH_LINE_ROUND', 'CFG_GRAPH_RIM'];
+                     'CFG_ANIMATIONS', 'CFG_BACK_CLOSES', 'CFG_GRAPH_LINE', 'CFG_GRAPH_LINE_ROUND', 'CFG_GRAPH_RIM',
+                     'CFG_ONE_PAGE'];
 // Clay saves a select's value as a string ("0") and a colour as a number.
-var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_COLOR_HIGH'];
+var WATCH_NUMBERS = ['CFG_UNITS', 'CFG_COLOR_LOW', 'CFG_COLOR_IN_RANGE', 'CFG_COLOR_HIGH',
+                     'CFG_SCREEN_1', 'CFG_SCREEN_2', 'CFG_SCREEN_3', 'CFG_SCREEN_4',
+                     'CFG_SCREEN_ROUND_1', 'CFG_SCREEN_ROUND_2', 'CFG_SCREEN_ROUND_3'];
 
 function activeWatch() {
   try { return Pebble.getActiveWatchInfo(); } catch (e) { return null; /* not on every runtime */ }

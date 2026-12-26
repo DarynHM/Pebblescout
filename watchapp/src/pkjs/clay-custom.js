@@ -3,6 +3,9 @@
 //
 // The options that only affect the graph are disabled while the graph is off. They
 // keep their values, for when it is turned back on.
+//
+// Picking a screen that is already in another position swaps the two, so that no
+// screen is listed twice and none is lost.
 
 module.exports = function () {
   var clayConfig = this;
@@ -22,5 +25,27 @@ module.exports = function () {
 
     graph.on('change', update);
     update();
+
+    var screens = ['CFG_SCREEN_1', 'CFG_SCREEN_2', 'CFG_SCREEN_3', 'CFG_SCREEN_4',
+      'CFG_SCREEN_ROUND_1', 'CFG_SCREEN_ROUND_2', 'CFG_SCREEN_ROUND_3'].map(function (key) {
+      return clayConfig.getItemByMessageKey(key);
+    }).filter(Boolean);
+    var NONE = '0';
+    var shown = screens.map(function (item) { return String(item.get()); });
+
+    screens.forEach(function (item, i) {
+      item.on('change', function () {
+        var before = shown[i];
+        var picked = String(item.get());
+        if (picked === before) return;
+        shown[i] = picked;
+        if (picked === NONE) return;
+        for (var j = 0; j < screens.length; j++) {
+          if (j === i || shown[j] !== picked) continue;
+          shown[j] = before;  // first: setting it calls this again, for that position
+          screens[j].set(before);
+        }
+      });
+    });
   });
 };
