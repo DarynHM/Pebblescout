@@ -25,7 +25,8 @@ or [download the latest release](https://github.com/DarynHM/Pebblescout/releases
 - **Touch and buttons:** swipe or press UP/DOWN to move between screens, pull down or press SELECT to
   refresh.
 - **Never passes off an old reading as current:** after 15 minutes it greys out and says `STALE`.
-- **Your choice of layout, colours and animations** on the settings page.
+- **Your choice of layout, colours and animations** on the settings page, including which screens to show
+  and in what order.
 
 ## Screenshots
 
