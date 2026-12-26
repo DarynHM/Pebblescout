@@ -347,6 +347,11 @@ typedef enum {
   UNITS_MMOL = 2,
 } UnitsSetting;
 
+// What a position after the main screen holds. On the wire and in flash: the values
+// must match screenSelect() in config.js.
+typedef enum { SCREEN_NONE = 0, SCREEN_DETAILS, SCREEN_BOLUS, SCREEN_CARBS, SCREEN_READINGS, SCREEN_IDS } ScreenId;
+#define SCREEN_SLOTS 4  // a round watch uses the first three
+
 typedef struct {
   bool show_graph;
   uint8_t units;        // UnitsSetting
@@ -368,6 +373,8 @@ typedef struct {
   bool back_closes;         // BACK closes the app from any screen, not just the main one
   bool graph_line;          // readings joined by a line, rather than dots
   bool graph_rim;           // the graph round the rim; round watches only
+  uint8_t screens[SCREEN_SLOTS];  // ScreenId, in the order swiped through
+  bool one_page;            // lists show only their first page
 } Settings;
 
 static Settings s_settings;
@@ -392,10 +399,49 @@ static void prv_default_settings(void) {
   s_settings.back_closes = false;
   s_settings.graph_line = PBL_IF_ROUND_ELSE(true, false);
   s_settings.graph_rim = false;
+  // Without the details screen on round, which has none.
+  const uint8_t screens[SCREEN_SLOTS] = {
+#ifndef PBL_ROUND
+    SCREEN_DETAILS,
+#endif
+    SCREEN_BOLUS, SCREEN_CARBS, SCREEN_READINGS
+  };
+  memcpy(s_settings.screens, screens, sizeof(screens));
+  s_settings.one_page = false;
 }
 
 static bool prv_animations_on(void) {
   return s_settings.animations;
+}
+
+// NULL for an empty position, and for the details screen on a round watch.
+static Window *prv_screen_window(uint8_t screen) {
+  switch (screen) {
+    case SCREEN_DETAILS: return s_details_window;
+    case SCREEN_BOLUS: return s_list_window[LIST_BOLUS];
+    case SCREEN_CARBS: return s_list_window[LIST_CARBS];
+    case SCREEN_READINGS: return s_list_window[LIST_READINGS];
+    default: return NULL;
+  }
+}
+
+// The screen after this one in the chosen order, or NULL if it is the last. A
+// repeated screen counts only where it comes first: a window already on the stack
+// must not be pushed again.
+static Window *prv_next_screen(Window *from) {
+  bool passed = from == s_window;
+  for (int i = 0; i < SCREEN_SLOTS; i++) {
+    Window *window = prv_screen_window(s_settings.screens[i]);
+    if (!window) continue;
+    bool repeated = false;
+    for (int j = 0; j < i; j++) {
+      if (s_settings.screens[j] == s_settings.screens[i]) repeated = true;
+    }
+    if (repeated) continue;
+    if (passed) return window;
+    if (window == from) passed = true;
+  }
+  return NULL;
 }
 
 static void prv_load_settings(void) {
@@ -1712,7 +1758,7 @@ static void draw_main(Layer *layer, GContext *ctx) {
 static void root_update_proc(Layer *layer, GContext *ctx) {
   draw_main(layer, ctx);
   // Swiping right here leaves the app, so no arrow for it.
-  draw_hints(ctx, layer_get_bounds(layer), false, true, false, false);
+  draw_hints(ctx, layer_get_bounds(layer), false, prv_next_screen(s_window) != NULL, false, false);
   draw_pull(ctx, layer_get_bounds(layer));
 }
 
@@ -1897,7 +1943,7 @@ static void draw_details(Layer *layer, GContext *ctx) {
 
 static void details_update_proc(Layer *layer, GContext *ctx) {
   draw_details(layer, ctx);
-  draw_hints(ctx, layer_get_bounds(layer), true, true, false, false);
+  draw_hints(ctx, layer_get_bounds(layer), true, prv_next_screen(s_details_window) != NULL, false, false);
   draw_pull(ctx, layer_get_bounds(layer));
 }
 
@@ -1918,6 +1964,7 @@ static int s_list_rows1[LIST_KINDS];  // rows on the first page
 static int s_list_rowsn[LIST_KINDS];  // rows on each later page
 
 static int prv_page_count(int n, int rows1, int rowsn) {
+  if (s_settings.one_page) return 1;
   if (rows1 < 1) rows1 = 1;
   if (rowsn < 1) rowsn = 1;
   if (n <= rows1) return 1;
@@ -2060,14 +2107,24 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
   if (header) {
   static const char *const LABELS[LIST_KINDS] = { "INSULIN", "CARBS", "READINGS" };
   draw_section_label(ctx, LABELS[kind], top, w);
-  // The period the list covers; the edge arrows show whether there is more.
-  draw_text(ctx, readings ? "last 2h" : "last 24h", f14, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), top, w / 2 - 4, 16),
-            PBL_IF_ROUND_ELSE(GColorLightGray, GColorDarkGray),
+  // The period the list covers; the edge arrows show whether there is more. Kept to
+  // one page they cannot, so the title says how much is missing instead: a short list
+  // must not pass for the whole day. A full insulin or carb list may itself be cut off.
+  const int shown = pages == 1 && n > rows1 ? rows1 : n;
+  static char period[16];
+  if (shown < n) {
+    snprintf(period, sizeof(period), "%d of %d%s", shown, n,
+             !readings && n == prv_list_max(kind) ? "+" : "");
+  } else {
+    snprintf(period, sizeof(period), "%s", readings ? "last 2h" : "last 24h");
+  }
+  draw_text(ctx, period, f14, GRect(w / 2 + PBL_IF_ROUND_ELSE(4, 0), top, w / 2 - 4, 16),
+            shown < n ? GColorLightGray : PBL_IF_ROUND_ELSE(GColorLightGray, GColorDarkGray),
             PBL_IF_ROUND_ELSE(GTextAlignmentLeft, GTextAlignmentRight));
 
   // The current total for this list's kind, the same figure as the main
   // screen's treatment row: IOB over the insulin list, COB over the carbs.
-  // Over the readings, their average and range.
+  // Over the readings, the average and range of the ones this list can show.
   int y = top + 16;
   static char total_buf[20];
 #ifdef PBL_ROUND
@@ -2077,7 +2134,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
     if (s_lists.known[kind] && n > 0) {
       int32_t sum = 0;
       int lo = 0, hi = 0;
-      for (int i = 0; i < n; i++) {
+      for (int i = 0; i < shown; i++) {
         int32_t at;
         int v;
         prv_list_entry(kind, i, &at, &v);
@@ -2087,7 +2144,7 @@ static void draw_list_page(GContext *ctx, GRect bounds, ListKind kind, int page,
       }
       static char avg[8], lo_buf[8], hi_buf[8];
       static char range[24];
-      format_value(avg, sizeof(avg), (int)((sum + n / 2) / n), mmol);
+      format_value(avg, sizeof(avg), (int)((sum + shown / 2) / shown), mmol);
       format_value(lo_buf, sizeof(lo_buf), lo, mmol);
       format_value(hi_buf, sizeof(hi_buf), hi, mmol);
       snprintf(total_buf, sizeof(total_buf), "Avg %s", avg);
@@ -2172,8 +2229,7 @@ static void draw_list(GContext *ctx, GRect bounds, ListKind kind) {
 #ifdef PBL_ROUND
   draw_page_mark(ctx, bounds, s_list_page[kind], prv_list_pages(kind));
 #endif
-  // Readings is the last screen: nothing to its right.
-  draw_hints(ctx, bounds, true, kind != LIST_READINGS, s_list_page[kind] > 0,
+  draw_hints(ctx, bounds, true, prv_next_screen(s_list_window[kind]) != NULL, s_list_page[kind] > 0,
              s_list_page[kind] < prv_list_pages(kind) - 1);
 }
 
@@ -2543,11 +2599,29 @@ static bool handle_settings_message(DictionaryIterator *iter) {
     // Its own key on round, where the default differs: see config.js.
     { PBL_IF_ROUND_ELSE(MESSAGE_KEY_CFG_GRAPH_LINE_ROUND, MESSAGE_KEY_CFG_GRAPH_LINE), &s_settings.graph_line },
     { MESSAGE_KEY_CFG_GRAPH_RIM, &s_settings.graph_rim },
+    { MESSAGE_KEY_CFG_ONE_PAGE, &s_settings.one_page },
   };
   for (size_t i = 0; i < sizeof(toggles) / sizeof(toggles[0]); i++) {
     if ((t = dict_find(iter, toggles[i].key))) {
       *toggles[i].field = tuple_to_int32(t) != 0;
       changed = true;
+    }
+  }
+  // Its own keys on round, which has no details screen: see config.js.
+  const uint32_t screen_keys[] = {
+#ifdef PBL_ROUND
+    MESSAGE_KEY_CFG_SCREEN_ROUND_1, MESSAGE_KEY_CFG_SCREEN_ROUND_2, MESSAGE_KEY_CFG_SCREEN_ROUND_3,
+#else
+    MESSAGE_KEY_CFG_SCREEN_1, MESSAGE_KEY_CFG_SCREEN_2, MESSAGE_KEY_CFG_SCREEN_3, MESSAGE_KEY_CFG_SCREEN_4,
+#endif
+  };
+  for (size_t i = 0; i < sizeof(screen_keys) / sizeof(screen_keys[0]); i++) {
+    if ((t = dict_find(iter, screen_keys[i]))) {
+      const int32_t screen = tuple_to_int32(t);
+      if (screen >= SCREEN_NONE && screen < SCREEN_IDS) {
+        s_settings.screens[i] = (uint8_t)screen;
+        changed = true;
+      }
     }
   }
   if ((t = dict_find(iter, MESSAGE_KEY_CFG_UNITS))) {
@@ -2575,6 +2649,12 @@ static bool handle_settings_message(DictionaryIterator *iter) {
   if (changed) {
     // The JS repeats the settings at every start: no flash write for the same ones.
     if (memcmp(&before, &s_settings, sizeof(before)) != 0) prv_save_settings();
+    // The screens behind the one on top are in the old order, and it may itself have
+    // been hidden: start again from the main screen.
+    if (memcmp(before.screens, s_settings.screens, sizeof(before.screens)) != 0 &&
+        window_stack_contains_window(s_window)) {
+      while (window_stack_get_top_window() != s_window) window_stack_pop(false);
+    }
     if (!s_settings.animations) {
       // Turned off mid-flourish: finish it now rather than let it play out.
       const TweenId decorative[] = { TW_REVEAL, TW_PULSE, TW_WAIT, TW_LIST, TW_SCROLL, TW_HINT };
@@ -3088,21 +3168,12 @@ static int prv_top_list(void) {
   return -1;
 }
 
-// Screens run main -> details (not on round) -> boluses -> carbs -> readings. Forward is swipe left or
+// Screens run from the main one through s_settings.screens: by default details (not on
+// round) -> boluses -> carbs -> readings. Forward is swipe left or
 // DOWN; back is swipe right, UP or BACK. Swipe right and BACK exit from the main
 // screen, UP never does. With back_closes set, BACK exits from every screen.
 static void prv_show_next(void) {
-  Window *top = window_stack_get_top_window();
-  Window *next = NULL;
-  if (top == s_window) {
-    next = PBL_IF_ROUND_ELSE(s_list_window[LIST_BOLUS], s_details_window);
-  } else if (top == s_details_window) {
-    next = s_list_window[LIST_BOLUS];
-  } else if (top == s_list_window[LIST_BOLUS]) {
-    next = s_list_window[LIST_CARBS];
-  } else if (top == s_list_window[LIST_CARBS]) {
-    next = s_list_window[LIST_READINGS];
-  }
+  Window *next = prv_next_screen(window_stack_get_top_window());
   if (next) window_stack_push(next, prv_animations_on());
 }
 

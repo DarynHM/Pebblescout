@@ -13,6 +13,26 @@
 // No more than three sentences on the whole page (index.test.js counts): labels and
 // placeholders say the rest, and docs/REFERENCE.md explains.
 
+// The screens after the main one, by position. The values are ScreenId in main.c. A round
+// watch has no Information screen, so it has its own keys, and one position fewer.
+function screenSelect(key, label, value, round) {
+  var options = [
+    { label: 'Information', value: '1' },
+    { label: 'Insulin', value: '2' },
+    { label: 'Carbs', value: '3' },
+    { label: 'Readings', value: '4' },
+    { label: 'None', value: '0' },
+  ];
+  return {
+    messageKey: key,
+    type: 'select',
+    label: label,
+    defaultValue: value,
+    options: round ? options.slice(1) : options,
+    capabilities: [round ? 'ROUND' : 'NOT_ROUND'],
+  };
+}
+
 module.exports = [
   {
     type: 'heading',
@@ -122,6 +142,21 @@ module.exports = [
       { messageKey: 'CFG_SHOW_TREATMENT_ROW', type: 'toggle', label: 'IOB, COB and basal', defaultValue: true },
       { messageKey: 'CFG_SHOW_LOOP_ROW', type: 'toggle', label: 'Loop status and profile', defaultValue: true },
       { messageKey: 'CFG_SHOW_PUMP', type: 'toggle', label: 'Reservoir and pump battery', defaultValue: true },
+    ],
+  },
+
+  {
+    type: 'section',
+    items: [
+      { type: 'heading', defaultValue: 'Other screens' },
+      screenSelect('CFG_SCREEN_1', '1st screen', '1', false),
+      screenSelect('CFG_SCREEN_2', '2nd screen', '2', false),
+      screenSelect('CFG_SCREEN_3', '3rd screen', '3', false),
+      screenSelect('CFG_SCREEN_4', '4th screen', '4', false),
+      screenSelect('CFG_SCREEN_ROUND_1', '1st screen', '2', true),
+      screenSelect('CFG_SCREEN_ROUND_2', '2nd screen', '3', true),
+      screenSelect('CFG_SCREEN_ROUND_3', '3rd screen', '4', true),
+      { messageKey: 'CFG_ONE_PAGE', type: 'toggle', label: 'One page per screen', defaultValue: false },
     ],
   },
 

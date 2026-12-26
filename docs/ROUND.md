@@ -50,7 +50,8 @@ boluses of 4.5, 1.2 and 6.0 U.
 
 ![Insulin, carbs and readings](round/other-screens.png)
 
-- **There is no details screen on round.** Swiping left from the main screen goes to the insulin list.
+- **There is no details screen on round.** Swiping left from the main screen goes to the insulin list, unless
+  settings put another first: round has its own order, of three screens.
 - **Lists:** every row is as wide as the circle allows at the first and last row, so none is cut off. A long
   list shows its page as a mark on the rim.
 

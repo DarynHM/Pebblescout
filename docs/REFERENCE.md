@@ -38,12 +38,19 @@ differ, so both can be installed side by side.
 | IOB, COB and basal | on | The second row. |
 | Loop status and profile | on | The third row. |
 | Reservoir and pump battery | on | The bottom line. A failing fetch still shows there when this is off. |
+| **Other screens** | | |
+| 1st to 4th screen | Information, Insulin, Carbs, Readings | The screens after the main one, in the order you reach them. **None** hides a screen. Picking one that is already in another position swaps the two. A round watch has no Information screen, so it has three positions and its own saved order. |
+| One page per screen | off | The insulin, carb and readings lists show only the newest entries that fit, with no scrolling. |
 | **App** | | |
 | Animations | on | Graph wipe-in, new-reading pulse, sliding screens and list pages, the spinning refresh badge. Off shows every change at once. |
 | BACK closes app | off | Off, BACK goes back one screen, as UP does. |
 
 The glucose value, trend arrow, delta and reading age (`STALE`) cannot be hidden: they are the
 reading and how fresh it is. Every row you hide hands its height to the graph, or with the graph off, to the glucose value.
+
+Saving a new screen order returns the watch to the main screen, which always comes first and cannot be
+hidden. With every other screen on **None**, swiping left and **DOWN** do nothing there. On a CGM-only site,
+where the other screens are empty, leave just Readings.
 
 The target range sets the colours and the graph's lines. Each end is the one typed in settings, else
 Nightscout's (`bgTargetBottom` / `bgTargetTop`), else 5.0 and 9.0 mmol/L. Either unit may be typed: below
@@ -114,7 +121,8 @@ last upload to Nightscout, which it makes each loop run (about every 5 minutes).
 Swipe left (or press **DOWN**) for a second screen, and again for the insulin, carb and readings lists;
 swipe right or press **UP** or **BACK** to go back one screen. Swiping right or pressing **BACK** on
 the main screen closes the app. With **BACK closes app** turned on in settings (it is off by default),
-**BACK** closes the app from any screen.
+**BACK** closes the app from any screen. The order here is the default: settings can change it, or hide any
+of these screens.
 
 - **Loop:** eventual BG, target, autosens ratio, time left on the running temp basal, and the
   loop's ISF / CR / deviation / BGI line - all from the newest devicestatus, greyed together once
@@ -134,9 +142,13 @@ the title and total line; later pages are rows only. Touching the screen flashes
 edges for half a second, one for each way you can swipe from there. "Not available" means
 Nightscout could not be reached for it.
 
+With **One page per screen** on, a list that does not fit says how much of it you see, such as `7 of 10`, in place
+of the period. `7 of 24+` means the list was already full, so there may be more entries still. The average and
+range on the readings list then cover only the readings shown; IOB and COB are current totals either way.
+
 ## Readings list
 
-The last screen lists the glucose readings from the last 2 hours (up to 24, so about 24 minutes
+This screen lists the glucose readings from the last 2 hours (up to 24, so about 24 minutes
 on a 1-minute CGM), newest first: time, how long ago, the change from the reading before it, and
 the value in your range colours. The average and the lowest-highest range of those readings sit at
 the top. The change is left out after a gap of more than 15 minutes, rather than spread over it.
@@ -299,6 +311,9 @@ and declared once, in `watchapp/package.json` (`MESSAGE_KEY_*` in C, names in JS
 | 64 | `CFG_GRAPH_LINE` | Clay toggle, off by default; 1 joins the readings with a line. Ignored on a round watch. |
 | 65 | `CFG_GRAPH_LINE_ROUND` | The same for a round watch, on by default. |
 | 66 | `CFG_GRAPH_RIM` | Clay toggle; 1 draws the graph round the rim. Ignored on a rectangular watch. |
+| 67–70 | `CFG_SCREEN_1` … `_4` | Clay selects: the screen in each position after the main one. 0 = none, 1 = Information (details), 2 = insulin, 3 = carbs, 4 = readings. Ignored on a round watch. |
+| 71–73 | `CFG_SCREEN_ROUND_1` … `_3` | The same for a round watch, which has no 1. |
+| 74 | `CFG_ONE_PAGE` | Clay toggle, off by default; 1 keeps each list to its first page. |
 | 60 | `REFRESH_ID` | Watch → phone with `REQUEST` 2, echoed back: which pull a message answers. |
 | 47, 48 | `EVENTUAL_MGDL`, `TARGET_MGDL` | Details screen; mg/dL. |
 | 49 | `SENS_X100` | Autosens ratio × 100. |
